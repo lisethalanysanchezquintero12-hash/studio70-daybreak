@@ -1,0 +1,1797 @@
+const {setGlobalOptions} = require("firebase-functions/v2");
+const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {defineSecret} = require("firebase-functions/params");
+const {initializeApp} = require("firebase-admin/app");
+const {getAuth} = require("firebase-admin/auth");
+const {
+  getFirestore,
+  FieldValue,
+  Timestamp,
+} = require("firebase-admin/firestore");
+const logger = require("firebase-functions/logger");
+
+initializeApp();
+
+const db = getFirestore();
+
+setGlobalOptions({
+  maxInstances: 3,
+  region: "us-central1",
+});
+
+const googleRoutesKey = defineSecret("GOOGLE_ROUTES_API_KEY");
+const googlePlacesKey = defineSecret("GOOGLE_PLACES_API_KEY");
+
+// TARIFAS STUDIO 70
+const TARIFA_MINIMA = 6000;
+const PRECIO_KILOMETRO = 1200;
+const COMISION_EMPRESA = 0.10;
+// VIGENCIA DE LA COTIZACION
+const VIGENCIA_COTIZACION_MINUTOS = 15;
+
+// LIMITES DE CONSUMO
+const LIMITE_MINUTO_USUARIO = 5;
+const LIMITE_DIA_USUARIO = 20;
+const LIMITE_DIA_GLOBAL = 100;
+
+/**
+ * Valida las coordenadas geograficas.
+ * @param {Object} punto Ubicacion.
+ * @return {boolean} Resultado de la validacion.
+ */
+function coordenadasValidas(punto) {
+  return punto &&
+        Number.isFinite(punto.latitud) &&
+        Number.isFinite(punto.longitud) &&
+        Math.abs(punto.latitud) <= 90 &&
+        Math.abs(punto.longitud) <= 180;
+}
+
+/**
+ * Comprueba la zona preliminar de cobertura.
+ * @param {Object} punto Ubicacion.
+ * @return {boolean} Resultado de la validacion.
+ */
+function dentroDeCobertura(punto) {
+  return punto.latitud >= 6.00 &&
+        punto.latitud <= 6.50 &&
+        punto.longitud >= -75.75 &&
+        punto.longitud <= -75.35;
+}
+
+/**
+ * Consulta una ubicacion oficial en Google Places.
+ * @param {string} placeId Identificador del lugar.
+ * @return {Promise<Object>} Ubicacion verificada.
+ */
+async function verificarUbicacion(placeId) {
+  if (typeof placeId !== "string" ||
+        placeId.trim().length === 0 ||
+        placeId.length > 300) {
+    throw new HttpsError(
+        "invalid-argument",
+        "La direccion seleccionada no es valida.",
+    );
+  }
+
+  const url = "https://places.googleapis.com/v1/places/" +
+        encodeURIComponent(placeId.trim()) +
+        "?languageCode=es&regionCode=CO";
+
+  const respuesta = await fetch(url, {
+    method: "GET",
+    headers: {
+      "X-Goog-Api-Key": googlePlacesKey.value(),
+      "X-Goog-FieldMask":
+                "id,formattedAddress,location,addressComponents",
+    },
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (!respuesta.ok) {
+    logger.error("Error verificando Google Places", {
+      status: respuesta.status,
+    });
+
+    throw new HttpsError(
+        "unavailable",
+        "No fue posible verificar la direccion.",
+    );
+  }
+
+  const lugar = await respuesta.json();
+
+  const ubicacion = {
+    placeId: lugar.id,
+    direccion: lugar.formattedAddress || "",
+    latitud: lugar.location?.latitude,
+    longitud: lugar.location?.longitude,
+  };
+
+  if (!coordenadasValidas(ubicacion) ||
+        !ubicacion.direccion) {
+    throw new HttpsError(
+        "invalid-argument",
+        "No se encontro una ubicacion valida.",
+    );
+  }
+
+  if (!dentroDeCobertura(ubicacion)) {
+    throw new HttpsError(
+        "failed-precondition",
+        "La direccion esta fuera de nuestra cobertura.",
+    );
+  }
+
+  const componentes = lugar.addressComponents || [];
+
+  const obtenerComponente = (tipo) => {
+    const componente = componentes.find(
+        (item) => item.types.includes(tipo),
+    );
+
+    return componente?.longText || "";
+  };
+
+  ubicacion.municipio =
+        obtenerComponente("locality") ||
+        obtenerComponente("administrative_area_level_2");
+
+  ubicacion.barrio =
+        obtenerComponente("neighborhood") ||
+        obtenerComponente("sublocality_level_1") ||
+        obtenerComponente("sublocality") ||
+        "Barrio no identificado";
+
+  ubicacion.departamento =
+        obtenerComponente("administrative_area_level_1");
+
+  return ubicacion;
+}
+
+/**
+ * Reserva una consulta antes de llamar a Google.
+ * @param {string} uid Identificador del usuario.
+ * @return {Promise<void>} Resultado de la transaccion.
+ */
+async function controlarConsumo(uid) {
+  const ahora = Date.now();
+
+  // Hora de Colombia UTC-5.
+  const fechaColombia = new Date(
+      ahora - 5 * 60 * 60 * 1000,
+  );
+
+  const dia = fechaColombia.toISOString().slice(0, 10);
+
+  const minuto = Math.floor(ahora / 60000);
+
+  const globalRef = db.collection(
+      "control_cotizaciones",
+  ).doc("global");
+
+  const usuarioRef = db.collection(
+      "control_cotizaciones_usuarios",
+  ).doc(uid);
+
+  await db.runTransaction(async (transaction) => {
+    const globalSnap = await transaction.get(globalRef);
+    const usuarioSnap = await transaction.get(usuarioRef);
+
+    const global = globalSnap.data() || {};
+    const usuario = usuarioSnap.data() || {};
+
+    const totalGlobal = global.dia === dia ?
+            global.total || 0 : 0;
+
+    const totalUsuario = usuario.dia === dia ?
+            usuario.totalDia || 0 : 0;
+
+    const totalMinuto = usuario.minuto === minuto ?
+            usuario.totalMinuto || 0 : 0;
+
+    if (totalGlobal >= LIMITE_DIA_GLOBAL) {
+      throw new HttpsError(
+          "resource-exhausted",
+          "Limite diario de cotizaciones alcanzado.",
+      );
+    }
+
+    if (totalUsuario >= LIMITE_DIA_USUARIO) {
+      throw new HttpsError(
+          "resource-exhausted",
+          "Alcanzaste tu limite diario de cotizaciones.",
+      );
+    }
+
+    if (totalMinuto >= LIMITE_MINUTO_USUARIO) {
+      throw new HttpsError(
+          "resource-exhausted",
+          "Espera un momento antes de cotizar nuevamente.",
+      );
+    }
+
+    transaction.set(globalRef, {
+      dia: dia,
+      total: totalGlobal + 1,
+    });
+
+    transaction.set(usuarioRef, {
+      dia: dia,
+      minuto: minuto,
+      totalDia: totalUsuario + 1,
+      totalMinuto: totalMinuto + 1,
+    });
+  });
+}
+
+// FUNCION PRINCIPAL DE COTIZACIONES
+exports.cotizarServicio = onCall(
+    {
+      secrets: [googleRoutesKey, googlePlacesKey],
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    async (request) => {
+      // VALIDAR AUTENTICACION
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const datos = request.data || {};
+
+      const origenId = datos.origen?.placeId;
+      const destinoId = datos.destino?.placeId;
+
+      // VALIDAR IDENTIFICADORES DE GOOGLE PLACES
+      if (typeof origenId !== "string" ||
+            typeof destinoId !== "string" ||
+            !origenId.trim() ||
+            !destinoId.trim() ||
+            origenId.length > 300 ||
+            destinoId.length > 300) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Selecciona las direcciones desde Google Maps.",
+        );
+      }
+
+      try {
+        // CONTROLAR CONSUMO ANTES DE CONSULTAR GOOGLE
+        await controlarConsumo(request.auth.uid);
+
+        // VERIFICAR UBICACIONES DESDE EL SERVIDOR
+        const [origen, destino] = await Promise.all([
+          verificarUbicacion(origenId),
+          verificarUbicacion(destinoId),
+        ]);
+
+        const url = "https://routes.googleapis.com/" +
+                "directions/v2:computeRoutes";
+
+        const respuesta = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": googleRoutesKey.value(),
+            "X-Goog-FieldMask":
+                        "routes.distanceMeters,routes.duration," +
+                        "routes.polyline.encodedPolyline",
+          },
+          body: JSON.stringify({
+            origin: {
+              location: {
+                latLng: {
+                  latitude: origen.latitud,
+                  longitude: origen.longitud,
+                },
+              },
+            },
+            destination: {
+              location: {
+                latLng: {
+                  latitude: destino.latitud,
+                  longitude: destino.longitud,
+                },
+              },
+            },
+            travelMode: "DRIVE",
+            routingPreference: "TRAFFIC_UNAWARE",
+            computeAlternativeRoutes: false,
+            polylineQuality: "OVERVIEW",
+            polylineEncoding: "ENCODED_POLYLINE",
+            languageCode: "es",
+            units: "METRIC",
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+
+        if (!respuesta.ok) {
+          logger.error("Error de Google Routes", {
+            status: respuesta.status,
+          });
+
+          throw new HttpsError(
+              "internal",
+              "No fue posible calcular la ruta.",
+          );
+        }
+
+        const resultado = await respuesta.json();
+
+        if (!resultado.routes ||
+                resultado.routes.length === 0) {
+          throw new HttpsError(
+              "not-found",
+              "No se encontro una ruta disponible.",
+          );
+        }
+
+        const ruta = resultado.routes[0];
+
+        const metros = ruta.distanceMeters;
+
+        if (!Number.isInteger(metros) || metros < 0) {
+          throw new HttpsError(
+              "internal",
+              "Distancia de ruta no valida.",
+          );
+        }
+
+        const kilometros = metros / 1000;
+
+        // OBTENER GEOMETRIA DE LA RUTA
+        const polyline = ruta.polyline ?
+                ruta.polyline.encodedPolyline || "" : "";
+
+        // CALCULAR PRECIO
+        const precioTotal = Math.max(
+            TARIFA_MINIMA,
+            Math.round(kilometros * PRECIO_KILOMETRO),
+        );
+
+        // CALCULAR COMISION STUDIO 70
+        const comisionEmpresa = Math.round(
+            precioTotal * COMISION_EMPRESA,
+        );
+
+        // CALCULAR GANANCIA DEL MENSAJERO
+        const gananciaMensajero =
+                precioTotal - comisionEmpresa;
+        // CREAR COTIZACION SEGURA
+        const cotizacionRef = db.collection(
+            "cotizaciones",
+        ).doc();
+
+        const vencimiento = Timestamp.fromMillis(
+            Date.now() +
+                VIGENCIA_COTIZACION_MINUTOS * 60 * 1000,
+        );
+
+        await cotizacionRef.set({
+          usuarioId: request.auth.uid,
+
+          origen: {
+            placeId: origen.placeId,
+            direccion: origen.direccion,
+            latitud: origen.latitud,
+            longitud: origen.longitud,
+            municipio: origen.municipio,
+            barrio: origen.barrio,
+            departamento: origen.departamento,
+          },
+
+          destino: {
+            placeId: destino.placeId,
+            direccion: destino.direccion,
+            latitud: destino.latitud,
+            longitud: destino.longitud,
+            municipio: destino.municipio,
+            barrio: destino.barrio,
+            departamento: destino.departamento,
+          },
+
+          distanciaMetros: metros,
+          distanciaKm: kilometros,
+          duracion: ruta.duration || null,
+
+          precioTotal: precioTotal,
+          comisionEmpresa: comisionEmpresa,
+          gananciaMensajero: gananciaMensajero,
+
+          moneda: "COP",
+          estado: "vigente",
+          utilizada: false,
+
+          fechaCreacion: FieldValue.serverTimestamp(),
+          fechaVencimiento: vencimiento,
+        });
+
+        return {
+          exitoso: true,
+          cotizacionId: cotizacionRef.id,
+          fechaVencimiento: vencimiento.toMillis(),
+          distanciaMetros: metros,
+          distanciaKm: kilometros,
+          duracion: ruta.duration || null,
+          precioTotal: precioTotal,
+          comisionEmpresa: comisionEmpresa,
+          gananciaMensajero: gananciaMensajero,
+          moneda: "COP",
+          polyline: polyline,
+        };
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        logger.error("Error al calcular cotizacion", {
+          tipo: error.name,
+        });
+
+        throw new HttpsError(
+            "internal",
+            "No se pudo calcular el servicio.",
+        );
+      }
+    },
+);
+// CONFIRMACION SEGURA DE SERVICIOS
+exports.confirmarServicio = onCall(
+    {
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const datos = request.data || {};
+      const uid = request.auth.uid;
+
+      const cotizacionId = datos.cotizacionId;
+
+      if (typeof cotizacionId !== "string" ||
+            !/^[a-zA-Z0-9]{20}$/.test(cotizacionId)) {
+        throw new HttpsError(
+            "invalid-argument",
+            "La cotizacion no es valida.",
+        );
+      }
+
+      const campos = {
+        nombre: 100,
+        telefono: 30,
+        descripcion: 500,
+      };
+
+      const informacion = {};
+
+      for (const [campo, limite] of Object.entries(campos)) {
+        const valor = datos[campo];
+
+        if (typeof valor !== "string" ||
+                valor.trim().length === 0 ||
+                valor.trim().length > limite) {
+          throw new HttpsError(
+              "invalid-argument",
+              "Revisa el campo: " + campo,
+          );
+        }
+
+        informacion[campo] = valor.trim();
+      }
+
+      const cotizacionRef = db.collection(
+          "cotizaciones",
+      ).doc(cotizacionId);
+
+      const solicitudRef = db.collection(
+          "solicitudes",
+      ).doc();
+
+      const rastreoRef = db.collection(
+          "rastreo",
+      ).doc(solicitudRef.id);
+
+      try {
+        const resultado = await db.runTransaction(
+            async (transaction) => {
+              const documento = await transaction.get(
+                  cotizacionRef,
+              );
+
+              if (!documento.exists) {
+                throw new HttpsError(
+                    "not-found",
+                    "La cotizacion no existe.",
+                );
+              }
+
+              const cotizacion = documento.data();
+
+              // VALIDAR PROPIETARIO
+              if (cotizacion.usuarioId !== uid) {
+                throw new HttpsError(
+                    "permission-denied",
+                    "Esta cotizacion no te pertenece.",
+                );
+              }
+
+              // EVITAR PEDIDOS DUPLICADOS
+              if (cotizacion.utilizada === true) {
+                if (cotizacion.solicitudId) {
+                  return {
+                    exitoso: true,
+                    solicitudId: cotizacion.solicitudId,
+                    codigoRastreo: cotizacion.solicitudId,
+                    pedidoExistente: true,
+                    precioTotal: cotizacion.precioTotal,
+                  };
+                }
+
+                throw new HttpsError(
+                    "already-exists",
+                    "Esta cotizacion ya fue utilizada.",
+                );
+              }
+
+              // VALIDAR VIGENCIA
+              if (cotizacion.estado !== "vigente" ||
+                        !cotizacion.fechaVencimiento ||
+                        cotizacion.fechaVencimiento.toMillis() <=
+                        Date.now()) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "La cotizacion vencio. Cotiza nuevamente.",
+                );
+              }
+
+              // VALIDAR PRECIO ORIGINAL
+              if (!Number.isInteger(cotizacion.precioTotal) ||
+                        cotizacion.precioTotal < TARIFA_MINIMA) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "El precio de la cotizacion no es valido.",
+                );
+              }
+
+              // CREAR SOLICITUD PRIVADA
+              transaction.create(solicitudRef, {
+                usuarioId: uid,
+                cotizacionId: cotizacionId,
+
+                nombre: informacion.nombre,
+                telefono: informacion.telefono,
+                descripcion: informacion.descripcion,
+                municipioRecogida: cotizacion.origen.municipio,
+                barrioRecogida: cotizacion.origen.barrio,
+                departamentoRecogida: cotizacion.origen.departamento,
+
+                municipioEntrega: cotizacion.destino.municipio,
+                barrioEntrega: cotizacion.destino.barrio,
+                departamentoEntrega: cotizacion.destino.departamento,
+
+                direccionRecogida: cotizacion.origen.direccion,
+                direccionEntrega: cotizacion.destino.direccion,
+
+
+                origen: cotizacion.origen,
+                destino: cotizacion.destino,
+
+                distanciaMetros:
+                            cotizacion.distanciaMetros,
+
+                distanciaKm:
+                            cotizacion.distanciaKm,
+
+                duracion: cotizacion.duracion,
+
+                precioTotal: cotizacion.precioTotal,
+
+                comisionEmpresa:
+                            cotizacion.comisionEmpresa,
+
+                gananciaMensajero:
+                            cotizacion.gananciaMensajero,
+
+                moneda: "COP",
+                estado: "pendiente",
+                mensajeroId: null,
+
+                fechaCreacion:
+                            FieldValue.serverTimestamp(),
+
+                ultimaActualizacion:
+                            FieldValue.serverTimestamp(),
+              });
+              // PUBLICAR SERVICIO DISPONIBLE PARA MENSAJEROS
+
+              const servicioDisponibleRef = db.collection(
+                  "servicios_disponibles",
+              ).doc(solicitudRef.id);
+
+              transaction.create(servicioDisponibleRef, {
+                solicitudId: solicitudRef.id,
+                municipioRecogida: cotizacion.origen.municipio,
+                barrioRecogida: cotizacion.origen.barrio,
+                departamentoRecogida: cotizacion.origen.departamento,
+
+                municipioEntrega: cotizacion.destino.municipio,
+                barrioEntrega: cotizacion.destino.barrio,
+                departamentoEntrega: cotizacion.destino.departamento,
+                origenAproximado: {
+                  latitud: Number(
+                      cotizacion.origen.latitud.toFixed(2),
+                  ),
+                  longitud: Number(
+                      cotizacion.origen.longitud.toFixed(2),
+                  ),
+                },
+
+                destinoAproximado: {
+                  latitud: Number(
+                      cotizacion.destino.latitud.toFixed(2),
+                  ),
+                  longitud: Number(
+                      cotizacion.destino.longitud.toFixed(2),
+                  ),
+                },
+
+                distanciaKm: cotizacion.distanciaKm,
+                distanciaMetros: cotizacion.distanciaMetros,
+                duracion: cotizacion.duracion,
+
+                precioTotal: cotizacion.precioTotal,
+                gananciaMensajero: cotizacion.gananciaMensajero,
+
+                moneda: "COP",
+                estado: "disponible",
+
+                fechaCreacion: FieldValue.serverTimestamp(),
+              });
+              // CREAR RASTREO
+              transaction.create(rastreoRef, {
+                estado: "pendiente",
+
+                fechaCreacion:
+                            FieldValue.serverTimestamp(),
+
+                ultimaActualizacion:
+                            FieldValue.serverTimestamp(),
+              });
+
+              // MARCAR COTIZACION COMO UTILIZADA
+              transaction.update(cotizacionRef, {
+                utilizada: true,
+                estado: "utilizada",
+                solicitudId: solicitudRef.id,
+
+                fechaUtilizacion:
+                            FieldValue.serverTimestamp(),
+              });
+
+              return {
+                exitoso: true,
+                solicitudId: solicitudRef.id,
+                codigoRastreo: solicitudRef.id,
+                pedidoExistente: false,
+                precioTotal: cotizacion.precioTotal,
+              };
+            },
+        );
+
+        return resultado;
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        logger.error("Error al confirmar servicio", {
+          tipo: error.name,
+        });
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible confirmar el servicio.",
+        );
+      }
+    },
+);
+// ACEPTAR SERVICIO - SISTEMA STUDIO 70
+
+exports.aceptarServicio = onCall(
+    {
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    async (request) => {
+      // VALIDAR AUTENTICACION
+
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const uid = request.auth.uid;
+      const datos = request.data || {};
+      const servicioId = datos.servicioId;
+
+      // VALIDAR IDENTIFICADOR DEL SERVICIO
+
+      if (typeof servicioId !== "string" ||
+            !/^[a-zA-Z0-9]{20}$/.test(servicioId)) {
+        throw new HttpsError(
+            "invalid-argument",
+            "El servicio no es valido.",
+        );
+      }
+
+      const mensajeroRef = db.collection(
+          "mensajeros",
+      ).doc(uid);
+
+      const servicioRef = db.collection(
+          "servicios_disponibles",
+      ).doc(servicioId);
+
+      const solicitudRef = db.collection(
+          "solicitudes",
+      ).doc(servicioId);
+
+      const rastreoRef = db.collection(
+          "rastreo",
+      ).doc(servicioId);
+
+      try {
+        const resultado = await db.runTransaction(
+            async (transaction) => {
+              // LEER DOCUMENTOS
+
+              const mensajeroSnap =
+                        await transaction.get(mensajeroRef);
+
+              const servicioSnap =
+                        await transaction.get(servicioRef);
+
+              const solicitudSnap =
+                        await transaction.get(solicitudRef);
+
+              const rastreoSnap =
+                        await transaction.get(rastreoRef);
+
+              // VALIDAR MENSAJERO
+
+              if (!mensajeroSnap.exists) {
+                throw new HttpsError(
+                    "permission-denied",
+                    "No estas registrado como mensajero.",
+                );
+              }
+
+              const mensajero = mensajeroSnap.data();
+
+              if (mensajero.activo !== true ||
+                        mensajero.rol !== "mensajero") {
+                throw new HttpsError(
+                    "permission-denied",
+                    "Tu cuenta no esta habilitada.",
+                );
+              }
+
+              // VALIDAR SOLICITUD
+
+              if (!solicitudSnap.exists ||
+                        !rastreoSnap.exists) {
+                throw new HttpsError(
+                    "not-found",
+                    "El servicio no existe.",
+                );
+              }
+
+              const solicitud = solicitudSnap.data();
+
+              // EVITAR DUPLICADOS POR REINTENTOS
+
+              if (solicitud.mensajeroId === uid &&
+                        solicitud.estado === "asignado") {
+                return {
+                  exitoso: true,
+                  servicioId: servicioId,
+                  estado: "asignado",
+                  pedidoExistente: true,
+                };
+              }
+
+              // VALIDAR DISPONIBILIDAD DEL MENSAJERO
+
+              if (mensajero.disponible !== true ||
+                        mensajero.servicioActualId) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "No estas disponible para otro servicio.",
+                );
+              }
+
+              // VALIDAR DISPONIBILIDAD DEL PEDIDO
+
+              if (!servicioSnap.exists ||
+                        servicioSnap.data().estado !==
+                        "disponible") {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Otro mensajero pudo aceptar el servicio.",
+                );
+              }
+
+              if (solicitud.estado !== "pendiente" ||
+                        solicitud.mensajeroId != null) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "El servicio ya no esta disponible.",
+                );
+              }
+
+              // ASIGNAR PEDIDO AL MENSAJERO
+
+              transaction.update(solicitudRef, {
+                mensajeroId: uid,
+                estado: "asignado",
+
+                fechaAsignacion:
+                            FieldValue.serverTimestamp(),
+
+                ultimaActualizacion:
+                            FieldValue.serverTimestamp(),
+              });
+
+              // ACTUALIZAR RASTREO DEL CLIENTE
+
+              transaction.update(rastreoRef, {
+                estado: "asignado",
+
+                ultimaActualizacion:
+                            FieldValue.serverTimestamp(),
+              });
+
+              // MARCAR MENSAJERO COMO OCUPADO
+
+              transaction.update(mensajeroRef, {
+                disponible: false,
+                servicioActualId: servicioId,
+
+                ultimaActualizacion:
+                            FieldValue.serverTimestamp(),
+              });
+
+              // RETIRAR SERVICIO DE LA LISTA
+
+              transaction.delete(servicioRef);
+
+              return {
+                exitoso: true,
+                servicioId: servicioId,
+                estado: "asignado",
+                pedidoExistente: false,
+              };
+            },
+        );
+
+        return resultado;
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        logger.error("Error al aceptar servicio", {
+          tipo: error.name,
+        });
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible aceptar el servicio.",
+        );
+      }
+    },
+);
+// ACTUALIZAR ESTADO DEL SERVICIO
+
+exports.actualizarEstadoServicio = onCall(
+    {
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const uid = request.auth.uid;
+      const datos = request.data || {};
+      const servicioId = datos.servicioId;
+      const nuevoEstado = datos.nuevoEstado;
+
+      if (typeof servicioId !== "string" ||
+            !/^[a-zA-Z0-9]{20}$/.test(servicioId)) {
+        throw new HttpsError(
+            "invalid-argument",
+            "El servicio no es valido.",
+        );
+      }
+
+      const estadosPermitidos = [
+        "recogido",
+        "en_camino",
+        "entregado",
+      ];
+
+      if (!estadosPermitidos.includes(nuevoEstado)) {
+        throw new HttpsError(
+            "invalid-argument",
+            "El estado no es valido.",
+        );
+      }
+
+      const mensajeroRef = db.collection(
+          "mensajeros",
+      ).doc(uid);
+
+      const solicitudRef = db.collection(
+          "solicitudes",
+      ).doc(servicioId);
+
+      const rastreoRef = db.collection(
+          "rastreo",
+      ).doc(servicioId);
+
+      try {
+        return await db.runTransaction(
+            async (transaction) => {
+              const mensajeroSnap =
+                        await transaction.get(mensajeroRef);
+
+              const solicitudSnap =
+                        await transaction.get(solicitudRef);
+
+              const rastreoSnap =
+                        await transaction.get(rastreoRef);
+
+              if (!mensajeroSnap.exists) {
+                throw new HttpsError(
+                    "permission-denied",
+                    "No estas registrado como mensajero.",
+                );
+              }
+
+              const mensajero = mensajeroSnap.data();
+
+              if (mensajero.activo !== true ||
+                        mensajero.rol !== "mensajero") {
+                throw new HttpsError(
+                    "permission-denied",
+                    "Tu cuenta no esta habilitada.",
+                );
+              }
+
+              if (!solicitudSnap.exists ||
+                        !rastreoSnap.exists) {
+                throw new HttpsError(
+                    "not-found",
+                    "El servicio no existe.",
+                );
+              }
+
+              const solicitud = solicitudSnap.data();
+
+              if (solicitud.mensajeroId !== uid) {
+                throw new HttpsError(
+                    "permission-denied",
+                    "Este servicio no te pertenece.",
+                );
+              }
+
+              // EVITAR DUPLICADOS POR REINTENTOS
+
+              if (solicitud.estado === nuevoEstado) {
+                return {
+                  exitoso: true,
+                  servicioId: servicioId,
+                  estado: nuevoEstado,
+                  yaActualizado: true,
+                };
+              }
+
+              if (mensajero.servicioActualId !==
+                        servicioId) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Este no es tu servicio actual.",
+                );
+              }
+
+              // VALIDAR ORDEN DE LOS ESTADOS
+
+              const transiciones = {
+                asignado: "recogido",
+                recogido: "en_camino",
+                en_camino: "entregado",
+              };
+
+              if (transiciones[solicitud.estado] !==
+                        nuevoEstado) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "No puedes saltar etapas del servicio.",
+                );
+              }
+
+              const actualizacion = {
+                estado: nuevoEstado,
+                ultimaActualizacion:
+                            FieldValue.serverTimestamp(),
+              };
+
+              if (nuevoEstado === "recogido") {
+                actualizacion.fechaRecogida =
+                            FieldValue.serverTimestamp();
+              }
+
+              if (nuevoEstado === "en_camino") {
+                actualizacion.fechaEnCamino =
+                            FieldValue.serverTimestamp();
+              }
+
+              if (nuevoEstado === "entregado") {
+                actualizacion.fechaEntrega =
+                            FieldValue.serverTimestamp();
+              }
+
+              // ACTUALIZAR SOLICITUD
+
+              transaction.update(
+                  solicitudRef,
+                  actualizacion,
+              );
+
+              // ACTUALIZAR RASTREO DEL CLIENTE
+
+              transaction.update(rastreoRef, {
+                estado: nuevoEstado,
+                ultimaActualizacion:
+                            FieldValue.serverTimestamp(),
+              });
+
+              // LIBERAR MENSAJERO AL FINALIZAR
+
+              if (nuevoEstado === "entregado") {
+                transaction.update(mensajeroRef, {
+                  disponible: true,
+                  servicioActualId: null,
+                  ultimaActualizacion:
+                                FieldValue.serverTimestamp(),
+                });
+              }
+
+              return {
+                exitoso: true,
+                servicioId: servicioId,
+                estado: nuevoEstado,
+                yaActualizado: false,
+              };
+            },
+        );
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        logger.error(
+            "Error al actualizar estado del servicio",
+            {
+              tipo: error.name,
+            },
+        );
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible actualizar el servicio.",
+        );
+      }
+    },
+);
+/* EDITAR DATOS DEL MENSAJERO */
+
+exports.editarMensajero = onCall(
+    async (request) => {
+      if (
+        !request.auth ||
+            request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
+      ) {
+        throw new HttpsError(
+            "permission-denied",
+            "Solo el administrador puede editar mensajeros.",
+        );
+      }
+
+      const datos = request.data || {};
+
+      const mensajeroId = datos.mensajeroId;
+      const nombre = String(datos.nombre || "").trim();
+      const correo = String(datos.correo || "").trim().toLowerCase();
+      const telefono = String(datos.telefono || "").trim();
+      const password = datos.password ?? "";
+
+      if (
+        typeof mensajeroId !== "string" ||
+            mensajeroId.length === 0 ||
+            mensajeroId.length > 128 ||
+            mensajeroId.includes("/") ||
+            mensajeroId === "." ||
+            mensajeroId === ".." ||
+            mensajeroId === request.auth.uid ||
+            nombre.length < 3 ||
+            nombre.length > 100 ||
+            correo.length > 254 ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) ||
+            !/^\d{10}$/.test(telefono) ||
+            typeof password !== "string" ||
+            (password !== "" &&
+                (password.length < 8 || password.length > 128))
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Verifica los datos del mensajero.",
+        );
+      }
+
+      const auth = getAuth();
+
+      const referencia = db.collection(
+          "mensajeros",
+      ).doc(mensajeroId);
+
+      let usuarioAnterior;
+      let authActualizado = false;
+      let perfilActualizado = false;
+
+      try {
+        const documento = await referencia.get();
+
+        if (!documento.exists) {
+          throw new HttpsError(
+              "not-found",
+              "El mensajero no existe.",
+          );
+        }
+
+        const mensajero = documento.data();
+
+        if (mensajero.rol !== "mensajero") {
+          throw new HttpsError(
+              "failed-precondition",
+              "La cuenta no corresponde a un mensajero.",
+          );
+        }
+
+        usuarioAnterior = await auth.getUser(mensajeroId);
+
+        const cambiosAuth = {
+          displayName: nombre,
+          email: correo,
+        };
+
+        if (usuarioAnterior.email !== correo) {
+          cambiosAuth.emailVerified = false;
+        }
+
+        await auth.updateUser(
+            mensajeroId,
+            cambiosAuth,
+        );
+
+        authActualizado = true;
+
+        await referencia.update({
+          nombre: nombre,
+          correo: correo,
+          telefono: telefono,
+          ultimaActualizacion:
+                    FieldValue.serverTimestamp(),
+          fechaEdicion:
+                    FieldValue.serverTimestamp(),
+          editadoPor: request.auth.uid,
+        });
+
+        perfilActualizado = true;
+
+        if (password !== "") {
+          await auth.updateUser(mensajeroId, {
+            password: password,
+          });
+        }
+
+        return {
+          exitoso: true,
+          mensajeroId: mensajeroId,
+          mensaje: "Mensajero actualizado correctamente.",
+        };
+      } catch (error) {
+        if (
+          authActualizado &&
+                !perfilActualizado &&
+                usuarioAnterior
+        ) {
+          try {
+            await auth.updateUser(mensajeroId, {
+              email: usuarioAnterior.email,
+              displayName: usuarioAnterior.displayName || null,
+              emailVerified: usuarioAnterior.emailVerified,
+            });
+          } catch (rollbackError) {
+            logger.error(
+                "Error al revertir edicion del mensajero",
+                {
+                  uid: mensajeroId,
+                  codigo: rollbackError.code,
+                },
+            );
+          }
+        }
+
+        if (perfilActualizado) {
+          throw new HttpsError(
+              "internal",
+              "Datos actualizados, pero verifica la contraseña.",
+          );
+        }
+
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        if (error.code === "auth/email-already-exists") {
+          throw new HttpsError(
+              "already-exists",
+              "Este correo ya pertenece a otra cuenta.",
+          );
+        }
+
+        logger.error("Error al editar mensajero", {
+          codigo: error.code,
+        });
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible actualizar el mensajero.",
+        );
+      }
+    },
+);
+// CREAR NUEVO MENSAJERO
+
+exports.crearMensajero = onCall(
+    {
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    async (request) => {
+      // VALIDAR ADMINISTRADOR
+
+      if (
+        !request.auth ||
+        request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
+      ) {
+        throw new HttpsError(
+            "permission-denied",
+            "Solo el administrador puede registrar mensajeros.",
+        );
+      }
+
+      const datos = request.data || {};
+
+      const nombre = String(datos.nombre || "").trim();
+      const correo = String(datos.correo || "").trim().toLowerCase();
+      const telefono = String(datos.telefono || "").trim();
+      const password = datos.password;
+
+      // VALIDAR DATOS
+
+      if (
+        nombre.length < 3 ||
+        nombre.length > 100 ||
+        correo.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) ||
+        !/^\d{10}$/.test(telefono) ||
+        typeof password !== "string" ||
+        password.length < 8 ||
+        password.length > 128
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Verifica los datos del mensajero.",
+        );
+      }
+
+      const auth = getAuth();
+
+      let usuarioCreado = null;
+      let perfilCreado = false;
+
+      try {
+        // CREAR CUENTA EN FIREBASE AUTHENTICATION
+
+        usuarioCreado = await auth.createUser({
+          email: correo,
+          password: password,
+          displayName: nombre,
+          emailVerified: false,
+          disabled: false,
+        });
+
+        // CREAR PERFIL EN FIRESTORE
+
+        await db.collection("mensajeros")
+            .doc(usuarioCreado.uid)
+            .create({
+              nombre: nombre,
+              correo: correo,
+              telefono: telefono,
+              rol: "mensajero",
+              activo: true,
+              disponible: false,
+              servicioActualId: null,
+
+              fechaCreacion:
+                  FieldValue.serverTimestamp(),
+
+              ultimaActualizacion:
+                  FieldValue.serverTimestamp(),
+
+              creadoPor: request.auth.uid,
+            });
+
+        perfilCreado = true;
+
+        return {
+          exitoso: true,
+          mensajeroId: usuarioCreado.uid,
+          mensaje: "Mensajero registrado correctamente.",
+        };
+      } catch (error) {
+        // REVISAR Y REVERTIR CUENTA SI FALLA FIRESTORE
+
+        if (usuarioCreado && !perfilCreado) {
+          try {
+            const perfil = await db.collection("mensajeros")
+                .doc(usuarioCreado.uid).get();
+
+            if (!perfil.exists) {
+              await auth.deleteUser(usuarioCreado.uid);
+            }
+          } catch (rollbackError) {
+            logger.error(
+                "Error al revertir registro del mensajero",
+                {
+                  uid: usuarioCreado.uid,
+                  codigo: rollbackError.code,
+                },
+            );
+          }
+        }
+
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        if (error.code === "auth/email-already-exists") {
+          throw new HttpsError(
+              "already-exists",
+              "Este correo ya pertenece a otra cuenta.",
+          );
+        }
+
+        logger.error("Error al registrar mensajero", {
+          codigo: error.code,
+        });
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible confirmar el registro del mensajero.",
+        );
+      }
+    },
+);
+
+// SUSPENDER O REACTIVAR MENSAJERO
+
+exports.cambiarEstadoMensajero = onCall(
+    {
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    async (request) => {
+      // VALIDAR ADMINISTRADOR
+
+      if (
+        !request.auth ||
+        request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
+      ) {
+        throw new HttpsError(
+            "permission-denied",
+            "Solo el administrador puede cambiar cuentas.",
+        );
+      }
+
+      const datos = request.data || {};
+      const mensajeroId = datos.mensajeroId;
+      const activo = datos.activo;
+
+      // VALIDAR DATOS
+
+      if (
+        typeof mensajeroId !== "string" ||
+        mensajeroId.length === 0 ||
+        mensajeroId.length > 128 ||
+        mensajeroId.includes("/") ||
+        mensajeroId === "." ||
+        mensajeroId === ".." ||
+        mensajeroId === request.auth.uid ||
+        typeof activo !== "boolean"
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Los datos enviados no son validos.",
+        );
+      }
+
+      const referencia = db.collection(
+          "mensajeros",
+      ).doc(mensajeroId);
+
+      try {
+        return await db.runTransaction(
+            async (transaction) => {
+              const documento =
+                  await transaction.get(referencia);
+
+              if (!documento.exists) {
+                throw new HttpsError(
+                    "not-found",
+                    "El mensajero no existe.",
+                );
+              }
+
+              const mensajero = documento.data();
+
+              if (mensajero.rol !== "mensajero") {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "La cuenta no corresponde a un mensajero.",
+                );
+              }
+
+              // PROTEGER SERVICIOS ACTIVOS
+
+              if (mensajero.servicioActualId != null) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "El mensajero tiene un servicio activo.",
+                );
+              }
+
+              // EVITAR CAMBIOS DUPLICADOS
+
+              if (mensajero.activo === activo) {
+                return {
+                  exitoso: true,
+                  mensajeroId: mensajeroId,
+                  activo: activo,
+                  yaActualizado: true,
+                };
+              }
+
+              // ACTUALIZAR ESTADO DE LA CUENTA
+
+              transaction.update(referencia, {
+                activo: activo,
+                disponible: false,
+
+                ultimaActualizacion:
+                    FieldValue.serverTimestamp(),
+
+                fechaCambioEstado:
+                    FieldValue.serverTimestamp(),
+
+                estadoModificadoPor:
+                    request.auth.uid,
+              });
+
+              return {
+                exitoso: true,
+                mensajeroId: mensajeroId,
+                activo: activo,
+                yaActualizado: false,
+                mensaje: activo ?
+                    "Mensajero reactivado correctamente." :
+                    "Mensajero suspendido correctamente.",
+              };
+            },
+        );
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        logger.error(
+            "Error al cambiar estado del mensajero",
+            {
+              codigo: error.code,
+            },
+        );
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible actualizar la cuenta.",
+        );
+      }
+    },
+);
+// CAMBIO SEGURO DE ESTADO POR ADMINISTRADOR
+
+exports.cambiarEstadoServicioAdmin = onCall(
+    {
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    async (request) => {
+      if (
+        !request.auth ||
+        request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
+      ) {
+        throw new HttpsError(
+            "permission-denied",
+            "Solo el administrador puede cambiar estados.",
+        );
+      }
+
+      const datos = request.data || {};
+      const servicioId = datos.servicioId;
+      const nuevoEstado = datos.nuevoEstado;
+
+      if (
+        typeof servicioId !== "string" ||
+        !/^[a-zA-Z0-9]{20}$/.test(servicioId) ||
+        ![
+          "recogido",
+          "en_camino",
+          "entregado",
+          "cancelado",
+        ].includes(nuevoEstado)
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Los datos enviados no son validos.",
+        );
+      }
+
+      const solicitudRef = db.collection(
+          "solicitudes",
+      ).doc(servicioId);
+
+      const rastreoRef = db.collection(
+          "rastreo",
+      ).doc(servicioId);
+
+      const disponibleRef = db.collection(
+          "servicios_disponibles",
+      ).doc(servicioId);
+
+      try {
+        return await db.runTransaction(
+            async (transaction) => {
+              const solicitudSnap =
+                  await transaction.get(solicitudRef);
+
+              const rastreoSnap =
+                  await transaction.get(rastreoRef);
+
+              if (
+                !solicitudSnap.exists ||
+                !rastreoSnap.exists
+              ) {
+                throw new HttpsError(
+                    "not-found",
+                    "El servicio no existe.",
+                );
+              }
+
+              const solicitud = solicitudSnap.data();
+              const estadoActual = solicitud.estado;
+
+              if (estadoActual === nuevoEstado) {
+                return {
+                  exitoso: true,
+                  servicioId: servicioId,
+                  estado: nuevoEstado,
+                  yaActualizado: true,
+                };
+              }
+
+              const transiciones = {
+                pendiente: ["cancelado"],
+                asignado: ["recogido", "cancelado"],
+                recogido: ["en_camino"],
+                en_camino: ["entregado"],
+                entregado: [],
+                cancelado: [],
+              };
+
+              const permitidos =
+                  transiciones[estadoActual] || [];
+
+              if (!permitidos.includes(nuevoEstado)) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "No puedes realizar este cambio de estado.",
+                );
+              }
+
+              let mensajeroRef = null;
+              let mensajero = null;
+
+              if (estadoActual === "pendiente") {
+                if (solicitud.mensajeroId != null) {
+                  throw new HttpsError(
+                      "failed-precondition",
+                      "El servicio tiene una asignacion inconsistente.",
+                  );
+                }
+              } else {
+                if (
+                  typeof solicitud.mensajeroId !== "string" ||
+                  !solicitud.mensajeroId ||
+                  solicitud.mensajeroId.includes("/")
+                ) {
+                  throw new HttpsError(
+                      "failed-precondition",
+                      "El servicio no tiene un mensajero valido.",
+                  );
+                }
+
+                mensajeroRef = db.collection(
+                    "mensajeros",
+                ).doc(solicitud.mensajeroId);
+
+                const mensajeroSnap =
+                    await transaction.get(mensajeroRef);
+
+                if (!mensajeroSnap.exists) {
+                  throw new HttpsError(
+                      "not-found",
+                      "El mensajero no existe.",
+                  );
+                }
+
+                mensajero = mensajeroSnap.data();
+
+                if (
+                  mensajero.rol !== "mensajero" ||
+                  mensajero.servicioActualId !== servicioId
+                ) {
+                  throw new HttpsError(
+                      "failed-precondition",
+                      "El mensajero no tiene este servicio activo.",
+                  );
+                }
+              }
+
+              const actualizacion = {
+                estado: nuevoEstado,
+                ultimaActualizacion:
+                    FieldValue.serverTimestamp(),
+                estadoModificadoPor: request.auth.uid,
+              };
+
+              if (nuevoEstado === "recogido") {
+                actualizacion.fechaRecogida =
+                    FieldValue.serverTimestamp();
+              }
+
+              if (nuevoEstado === "en_camino") {
+                actualizacion.fechaEnCamino =
+                    FieldValue.serverTimestamp();
+              }
+
+              if (nuevoEstado === "entregado") {
+                actualizacion.fechaEntrega =
+                    FieldValue.serverTimestamp();
+              }
+
+              if (nuevoEstado === "cancelado") {
+                actualizacion.fechaCancelacion =
+                    FieldValue.serverTimestamp();
+
+                actualizacion.canceladoPor =
+                    request.auth.uid;
+              }
+
+              transaction.update(
+                  solicitudRef,
+                  actualizacion,
+              );
+
+              transaction.update(rastreoRef, {
+                estado: nuevoEstado,
+                ultimaActualizacion:
+                    FieldValue.serverTimestamp(),
+              });
+
+              if (
+                nuevoEstado === "entregado" ||
+                nuevoEstado === "cancelado"
+              ) {
+                transaction.delete(disponibleRef);
+
+                if (mensajeroRef !== null) {
+                  transaction.update(mensajeroRef, {
+                    disponible: mensajero.activo === true,
+                    servicioActualId: null,
+                    ultimaActualizacion:
+                        FieldValue.serverTimestamp(),
+                  });
+                }
+              }
+
+              return {
+                exitoso: true,
+                servicioId: servicioId,
+                estado: nuevoEstado,
+                yaActualizado: false,
+              };
+            },
+        );
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        logger.error(
+            "Error al cambiar estado administrativo",
+            {
+              tipo: error.name,
+            },
+        );
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible actualizar el servicio.",
+        );
+      }
+    },
+);

@@ -1,0 +1,384 @@
+﻿// BLOQUEAR LLAMADAS EXTERNAS MEDIANTE FETCH
+globalThis.fetch = async () => {
+  throw new Error("Llamada externa bloqueada durante las pruebas.");
+};
+
+// EVITAR CONEXIONES A FIREBASE AUTH REAL
+process.env.FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:65534";
+
+if (process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8181") {
+  throw new Error("Solo se permite el emulador aislado del puerto 8181.");
+}
+
+
+const {test, before, after} = require("node:test");
+const assert = require("node:assert/strict");
+
+// PROTECCION: NO EJECUTAR CONTRA FIREBASE REAL
+if (!process.env.FIRESTORE_EMULATOR_HOST) {
+  throw new Error(
+      "Debes configurar FIRESTORE_EMULATOR_HOST antes de ejecutar.",
+  );
+}
+
+if (!/^(localhost|127\.0\.0\.1):\d+$/.test(
+    process.env.FIRESTORE_EMULATOR_HOST,
+)) {
+  throw new Error("Solo se permite un emulador local.");
+}
+
+process.env.GCLOUD_PROJECT = "demo-studio70-security";
+process.env.GOOGLE_CLOUD_PROJECT = "demo-studio70-security";
+process.env.FIREBASE_CONFIG = JSON.stringify({
+  projectId: "demo-studio70-security",
+});
+
+const funciones = require("./index.js");
+const {
+  getFirestore,
+  Timestamp,
+} = require("firebase-admin/firestore");
+const {getApp, deleteApp} = require("firebase-admin/app");
+const {randomUUID} = require("node:crypto");
+
+const db = getFirestore();
+const prefijo = randomUUID();
+
+const cliente = "cliente-" + prefijo;
+const mensajero1 = "mensajero1-" + prefijo;
+const mensajero2 = "mensajero2-" + prefijo;
+
+const referencias = [];
+
+function referencia(coleccion, id) {
+  const ref = id ?
+    db.collection(coleccion).doc(id) :
+    db.collection(coleccion).doc();
+
+  referencias.push(ref);
+  return ref;
+}
+
+function ejecutar(funcion, uid, data) {
+  return funcion.run({
+    auth: {uid},
+    data,
+  });
+}
+
+async function crearMensajero(uid) {
+  await referencia("mensajeros", uid).set({
+    nombre: "Mensajero de prueba",
+    rol: "mensajero",
+    activo: true,
+    disponible: true,
+    servicioActualId: null,
+  });
+}
+
+async function crearCotizacion() {
+  const ref = referencia("cotizaciones");
+
+  await ref.set({
+    usuarioId: cliente,
+    origen: {
+      placeId: "origen-prueba",
+      direccion: "Direccion de prueba 1",
+      latitud: 6.25,
+      longitud: -75.57,
+      municipio: "Medellin",
+      barrio: "Castilla",
+      departamento: "Antioquia",
+    },
+    destino: {
+      placeId: "destino-prueba",
+      direccion: "Direccion de prueba 2",
+      latitud: 6.33,
+      longitud: -75.55,
+      municipio: "Bello",
+      barrio: "Centro",
+      departamento: "Antioquia",
+    },
+    distanciaMetros: 10000,
+    distanciaKm: 10,
+    duracion: "1800s",
+    precioTotal: 12000,
+    comisionEmpresa: 1200,
+    gananciaMensajero: 10800,
+    moneda: "COP",
+    estado: "vigente",
+    utilizada: false,
+    fechaCreacion: Timestamp.now(),
+    fechaVencimiento: Timestamp.fromMillis(
+        Date.now() + 900000,
+    ),
+  });
+
+  return ref;
+}
+
+function datosPedido(cotizacionId) {
+  return {
+    cotizacionId,
+    nombre: "Cliente de prueba",
+    telefono: "3000000000",
+    descripcion: "Paquete de prueba",
+  };
+}
+
+function registrarServicio(id) {
+  referencia("solicitudes", id);
+  referencia("rastreo", id);
+  referencia("servicios_disponibles", id);
+}
+
+let servicioId;
+let ganador;
+let perdedor;
+
+before(async () => {
+  assert.equal(getApp().options.projectId, "demo-studio70-security");
+
+  await Promise.all([
+    crearMensajero(mensajero1),
+    crearMensajero(mensajero2),
+  ]);
+});
+
+after(async () => {
+  try {
+    await Promise.all(
+        referencias.map((ref) => ref.delete()),
+    );
+  } finally {
+    await deleteApp(getApp());
+  }
+});
+
+// PRUEBA 1
+test("01 - Confirmaciones simultaneas no duplican pedidos", async () => {
+  const cotizacion = await crearCotizacion();
+
+  const resultados = await Promise.all([
+    ejecutar(
+        funciones.confirmarServicio,
+        cliente,
+        datosPedido(cotizacion.id),
+    ),
+    ejecutar(
+        funciones.confirmarServicio,
+        cliente,
+        datosPedido(cotizacion.id),
+    ),
+  ]);
+
+  for (const resultado of resultados) {
+    registrarServicio(resultado.solicitudId);
+  }
+
+  servicioId = resultados[0].solicitudId;
+
+  assert.equal(
+      resultados[0].solicitudId,
+      resultados[1].solicitudId,
+  );
+
+  assert.equal(
+      resultados.filter((r) => !r.pedidoExistente).length,
+      1,
+  );
+
+  const pedidos = await db.collection("solicitudes")
+      .where("cotizacionId", "==", cotizacion.id)
+      .get();
+
+  assert.equal(pedidos.size, 1);
+});
+
+// PRUEBA 2
+test("02 - Dos mensajeros no pueden aceptar el mismo pedido", async () => {
+  assert.ok(servicioId);
+
+  const resultados = await Promise.allSettled([
+    ejecutar(
+        funciones.aceptarServicio,
+        mensajero1,
+        {servicioId},
+    ),
+    ejecutar(
+        funciones.aceptarServicio,
+        mensajero2,
+        {servicioId},
+    ),
+  ]);
+
+  const exitosos = resultados.filter(
+      (r) => r.status === "fulfilled",
+  );
+
+  const rechazados = resultados.filter(
+      (r) => r.status === "rejected",
+  );
+
+  assert.equal(exitosos.length, 1);
+  assert.equal(rechazados.length, 1);
+  assert.equal(
+      rechazados[0].reason.code,
+      "failed-precondition",
+  );
+
+  ganador = resultados[0].status === "fulfilled" ?
+    mensajero1 : mensajero2;
+
+  perdedor = ganador === mensajero1 ?
+    mensajero2 : mensajero1;
+
+  const pedido = await db.collection("solicitudes")
+      .doc(servicioId).get();
+
+  assert.equal(pedido.data().mensajeroId, ganador);
+  assert.equal(pedido.data().estado, "asignado");
+
+  const disponible = await db.collection("servicios_disponibles")
+      .doc(servicioId).get();
+
+  assert.equal(disponible.exists, false);
+});
+
+// PRUEBA 3
+test("03 - Reintentar aceptacion no duplica asignacion", async () => {
+  assert.ok(ganador);
+
+  const resultado = await ejecutar(
+      funciones.aceptarServicio,
+      ganador,
+      {servicioId},
+  );
+
+  assert.equal(resultado.exitoso, true);
+  assert.equal(resultado.pedidoExistente, true);
+});
+
+// PRUEBA 4
+test("04 - Otro mensajero no puede modificar el pedido", async () => {
+  assert.ok(perdedor);
+
+  await assert.rejects(
+      ejecutar(
+          funciones.actualizarEstadoServicio,
+          perdedor,
+          {
+            servicioId,
+            nuevoEstado: "recogido",
+          },
+      ),
+      {code: "permission-denied"},
+  );
+});
+
+// PRUEBA 5
+test("05 - No se puede entregar sin recoger el paquete", async () => {
+  assert.ok(ganador);
+
+  await assert.rejects(
+      ejecutar(
+          funciones.actualizarEstadoServicio,
+          ganador,
+          {
+            servicioId,
+            nuevoEstado: "entregado",
+          },
+      ),
+      {code: "failed-precondition"},
+  );
+});
+
+// PRUEBA 6
+test("06 - Un mensajero ocupado no puede aceptar otro pedido", async () => {
+  assert.ok(ganador);
+
+  const cotizacion = await crearCotizacion();
+
+  const pedido = await ejecutar(
+      funciones.confirmarServicio,
+      cliente,
+      datosPedido(cotizacion.id),
+  );
+
+  registrarServicio(pedido.solicitudId);
+
+  await assert.rejects(
+      ejecutar(
+          funciones.aceptarServicio,
+          ganador,
+          {servicioId: pedido.solicitudId},
+      ),
+      {code: "failed-precondition"},
+  );
+});
+
+// PRUEBA 7
+test("07 - Recogida y traslado respetan el orden", async () => {
+  assert.ok(ganador);
+
+  for (const estado of ["recogido", "en_camino"]) {
+    const resultado = await ejecutar(
+        funciones.actualizarEstadoServicio,
+        ganador,
+        {
+          servicioId,
+          nuevoEstado: estado,
+        },
+    );
+
+    assert.equal(resultado.estado, estado);
+  }
+});
+
+// PRUEBA 8
+test("08 - Entregas simultaneas no duplican la finalizacion", async () => {
+  assert.ok(ganador);
+
+  const datos = {
+    servicioId,
+    nuevoEstado: "entregado",
+  };
+
+  const resultados = await Promise.all([
+    ejecutar(
+        funciones.actualizarEstadoServicio,
+        ganador,
+        datos,
+    ),
+    ejecutar(
+        funciones.actualizarEstadoServicio,
+        ganador,
+        datos,
+    ),
+  ]);
+
+  assert.equal(
+      resultados.filter((r) => !r.yaActualizado).length,
+      1,
+  );
+
+  const pedido = await db.collection("solicitudes")
+      .doc(servicioId).get();
+
+  const mensajero = await db.collection("mensajeros")
+      .doc(ganador).get();
+
+  const rastreo = await db.collection("rastreo")
+      .doc(servicioId).get();
+
+  assert.equal(pedido.data().estado, "entregado");
+  assert.equal(rastreo.data().estado, "entregado");
+  assert.equal(mensajero.data().disponible, true);
+  assert.equal(mensajero.data().servicioActualId, null);
+  assert.equal(pedido.data().precioTotal, 12000);
+  assert.equal(pedido.data().comisionEmpresa, 1200);
+  assert.equal(pedido.data().gananciaMensajero, 10800);
+});
+
+
+
