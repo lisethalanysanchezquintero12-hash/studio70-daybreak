@@ -3,6 +3,22 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Contadores privados de lectura documental.
+    // Acceso exclusivo mediante Firebase Admin SDK.
+    match /limites_lectura_documental/{documento=**} {
+      allow read, write: if false;
+    }
+
+    match /limites_lectura_documental_global/{documento=**} {
+      allow read, write: if false;
+    }
+
+    match /limites_revision_documental/{documento=**} {
+      allow read, write: if false;
+    }
+
+
+
     // VALIDAR ADMINISTRADOR
 
     function esAdministrador() {
@@ -199,6 +215,50 @@ service cloud.firestore {
         && ubicacionValida();
 
       allow delete: if false;
+    }
+
+    // DOCUMENTACION PRIVADA DE MENSAJEROS
+
+    // Acceso exclusivo mediante Cloud Functions y Firebase Admin
+
+    // Cuotas documentales: acceso exclusivo del servidor.
+
+    // Contadores documentales: acceso exclusivo del servidor.
+    match /intentos_documentales_global/{documento=**} {
+      allow read, write: if false;
+    }
+
+    match /intentos_documentales_usuarios/{documento=**} {
+      allow read, write: if false;
+    }
+
+match /cuotas_documentales/{mensajeroId} {
+      allow read, write: if false;
+
+      match /{documento=**} {
+        allow read, write: if false;
+      }
+    }
+
+    match /documentacion_mensajeros/{mensajeroId} {
+      allow read, write: if false;
+
+      match /{documento=**} {
+        allow read, write: if false;
+      }
+    }
+
+    // DATOS PERSONALES Y VEHICULARES PRIVADOS
+    // Acceso exclusivo mediante Cloud Functions autorizadas.
+
+    match /datos_privados_mensajeros/{documento=**} {
+      allow read, write: if false;
+    }
+
+    // INDICES PRIVADOS DE IDENTIFICACION
+    // Acceso exclusivo desde el backend autorizado.
+    match /indices_privados_mensajeros/{documento=**} {
+      allow read, write: if false;
     }
 
     // BLOQUEAR COLECCIONES NO AUTORIZADAS

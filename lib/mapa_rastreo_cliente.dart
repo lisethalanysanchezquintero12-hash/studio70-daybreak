@@ -1,8 +1,10 @@
+import 'firebase_conexiones.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 class MapaRastreoCliente extends StatefulWidget {
@@ -15,7 +17,7 @@ class MapaRastreoCliente extends StatefulWidget {
 }
 
 class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final FirebaseFirestore _db = FirebaseConexiones.firestore;
 
   GoogleMapController? _controladorMapa;
 
@@ -252,7 +254,7 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
 
   @override
   Widget build(BuildContext context) {
-    final usuario = FirebaseAuth.instance.currentUser;
+    final usuario = FirebaseConexiones.auth.currentUser;
 
     if (usuario == null) {
       return mensaje('No tienes una sesión activa.', icono: Icons.lock_outline);
@@ -288,7 +290,7 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
         if (datos == null) {
           return const SizedBox.shrink();
         }
-       
+
         if (datos['usuarioId'] != usuario.uid) {
           return mensaje(
             'No tienes autorización para consultar '

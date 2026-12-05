@@ -1,6 +1,7 @@
+import 'firebase_conexiones.dart';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 
 import 'mapa_rastreo_cliente.dart';
 
@@ -58,7 +59,7 @@ class _RastrearEnvioState extends State<RastrearEnvio> {
 
       if (codigo.isEmpty || codigo.contains('/')) {
         _mensaje = 'Ingresa un código de solicitud válido.';
-      } else if (FirebaseAuth.instance.currentUser == null) {
+      } else if (FirebaseConexiones.auth.currentUser == null) {
         _mensaje = 'No tienes una sesión activa.';
       } else {
         _codigo = codigo;
@@ -240,7 +241,7 @@ class _RastrearEnvioState extends State<RastrearEnvio> {
                   StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                     key: ValueKey(_codigo),
 
-                    stream: FirebaseFirestore.instance
+                    stream: FirebaseConexiones.firestore
                         .collection('rastreo')
                         .doc(_codigo!)
                         .snapshots(),
@@ -274,7 +275,7 @@ class _RastrearEnvioState extends State<RastrearEnvio> {
                       return Column(
                         children: [
                           mostrarEstado(snapshot.data!.data()!),
-                          
+
                           MapaRastreoCliente(
                             key: ValueKey(_codigo),
                             codigo: _codigo!,

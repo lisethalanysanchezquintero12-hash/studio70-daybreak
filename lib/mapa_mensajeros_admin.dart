@@ -1,3 +1,5 @@
+import 'firebase_conexiones.dart';
+
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -13,7 +15,7 @@ class MapaMensajerosAdmin extends StatefulWidget {
 }
 
 class _MapaMensajerosAdminState extends State<MapaMensajerosAdmin> {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final FirebaseFirestore _db = FirebaseConexiones.firestore;
 
   GoogleMapController? _controladorMapa;
   BitmapDescriptor? _marcadorDisponible;
@@ -123,7 +125,7 @@ class _MapaMensajerosAdminState extends State<MapaMensajerosAdmin> {
 
     final segundos = DateTime.now().difference(fecha.toDate()).inSeconds;
 
-    return segundos >= -10 && segundos <= 60;
+    return segundos >= 0 && segundos <= 90;
   }
 
   String ultimaConexion(Map<String, dynamic>? datos) {
@@ -137,36 +139,56 @@ class _MapaMensajerosAdminState extends State<MapaMensajerosAdmin> {
 
     final segundos = DateTime.now().difference(fecha.toDate()).inSeconds;
 
+    if (segundos <= 0) return 'Ahora mismo';
+    if (segundos == 1) return 'Hace 1 segundo';
+
     if (segundos < 60) {
-      return 'Hace ${segundos < 0 ? 0 : segundos} segundos';
+      return 'Hace $segundos segundos';
     }
 
-    if (segundos < 3600) {
-      return 'Hace ${segundos ~/ 60} minutos';
+    final minutos = segundos ~/ 60;
+
+    if (minutos == 1) return 'Hace 1 minuto';
+
+    if (minutos < 60) {
+      return 'Hace $minutos minutos';
     }
 
-    return 'Hace ${segundos ~/ 3600} horas';
+    final horas = minutos ~/ 60;
+
+    if (horas == 1) return 'Hace 1 hora';
+
+    return 'Hace $horas horas';
   }
 
   Widget indicador(String titulo, int cantidad, Color color) {
     return Expanded(
       child: Card(
+        margin: const EdgeInsets.symmetric(horizontal: 3),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                '$cantidad',
-                style: TextStyle(
-                  fontSize: 25,
-                  fontWeight: FontWeight.bold,
-                  color: color,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '$cantidad',
+                  style: TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
                 ),
               ),
-              Text(
-                titulo,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  titulo,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12),
+                ),
               ),
             ],
           ),
@@ -262,7 +284,9 @@ class _MapaMensajerosAdminState extends State<MapaMensajerosAdmin> {
                   colorMarcador = BitmapDescriptor.hueGreen;
                   disponibles++;
                 } else {
-                  estado = disponible ? 'GPS sin señal' : 'Desconectado';
+                  estado = disponible
+                      ? 'Desconectado - GPS sin actualizar'
+                      : 'Desconectado';
 
                   color = Colors.grey;
                   colorMarcador = BitmapDescriptor.hueRed;

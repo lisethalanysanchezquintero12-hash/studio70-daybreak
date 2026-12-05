@@ -1,3 +1,5 @@
+import 'firebase_conexiones.dart';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
@@ -5,13 +7,10 @@ class CotizacionPrueba extends StatefulWidget {
   const CotizacionPrueba({super.key});
 
   @override
-  State<CotizacionPrueba> createState() =>
-      _CotizacionPruebaState();
+  State<CotizacionPrueba> createState() => _CotizacionPruebaState();
 }
 
-class _CotizacionPruebaState
-    extends State<CotizacionPrueba> {
-
+class _CotizacionPruebaState extends State<CotizacionPrueba> {
   bool _cargando = false;
   String _error = '';
   Map<String, dynamic>? _resultado;
@@ -24,31 +23,19 @@ class _CotizacionPruebaState
     });
 
     try {
-      final funciones = FirebaseFunctions.instanceFor(
-        region: 'us-central1',
-      );
+      final funciones = FirebaseConexiones.funciones;
 
-      final funcion = funciones.httpsCallable(
-        'cotizarServicio',
-      );
+      final funcion = funciones.httpsCallable('cotizarServicio');
 
       final respuesta = await funcion.call({
-        'origen': {
-          'latitud': 6.2442,
-          'longitud': -75.5812,
-        },
-        'destino': {
-          'latitud': 6.1700,
-          'longitud': -75.5870,
-        },
+        'origen': {'latitud': 6.2442, 'longitud': -75.5812},
+        'destino': {'latitud': 6.1700, 'longitud': -75.5870},
       });
 
       if (!mounted) return;
 
       setState(() {
-        _resultado = Map<String, dynamic>.from(
-          respuesta.data as Map,
-        );
+        _resultado = Map<String, dynamic>.from(respuesta.data as Map);
       });
     } on FirebaseFunctionsException catch (e) {
       if (!mounted) return;
@@ -88,21 +75,13 @@ class _CotizacionPruebaState
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Flexible(
-            child: Text(
-              titulo,
-              style: const TextStyle(fontSize: 15),
-            ),
-          ),
+          Flexible(child: Text(titulo, style: const TextStyle(fontSize: 15))),
           const SizedBox(width: 10),
           Flexible(
             child: Text(
               valor,
               textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
           ),
         ],
@@ -125,9 +104,7 @@ class _CotizacionPruebaState
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(25),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: 500,
-            ),
+            constraints: const BoxConstraints(maxWidth: 500),
             child: Column(
               children: [
                 const Icon(
@@ -140,23 +117,14 @@ class _CotizacionPruebaState
 
                 const Text(
                   'Prueba de cotización',
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
                 ),
 
                 const SizedBox(height: 15),
 
-                const Text(
-                  'Origen: Medellín',
-                  style: TextStyle(fontSize: 18),
-                ),
+                const Text('Origen: Medellín', style: TextStyle(fontSize: 18)),
 
-                const Text(
-                  'Destino: Envigado',
-                  style: TextStyle(fontSize: 18),
-                ),
+                const Text('Destino: Envigado', style: TextStyle(fontSize: 18)),
 
                 const SizedBox(height: 25),
 
@@ -166,29 +134,18 @@ class _CotizacionPruebaState
                     foregroundColor: Colors.black,
                     minimumSize: const Size(280, 55),
                   ),
-                  onPressed: _cargando
-                      ? null
-                      : cotizarServicio,
+                  onPressed: _cargando ? null : cotizarServicio,
                   icon: const Icon(Icons.calculate),
-                  label: const Text(
-                    'Calcular cotización',
-                  ),
+                  label: const Text('Calcular cotización'),
                 ),
 
                 const SizedBox(height: 25),
 
                 if (_cargando)
-                  const CircularProgressIndicator(
-                    color: Colors.amber,
-                  ),
+                  const CircularProgressIndicator(color: Colors.amber),
 
                 if (_error.isNotEmpty)
-                  Text(
-                    _error,
-                    style: const TextStyle(
-                      color: Colors.red,
-                    ),
-                  ),
+                  Text(_error, style: const TextStyle(color: Colors.red)),
 
                 if (resultado != null)
                   Card(
@@ -224,23 +181,17 @@ class _CotizacionPruebaState
 
                           dato(
                             'Precio total',
-                            dinero(
-                              resultado['precioTotal'],
-                            ),
+                            dinero(resultado['precioTotal']),
                           ),
 
                           dato(
                             'Comisión STUDIO 70',
-                            dinero(
-                              resultado['comisionEmpresa'],
-                            ),
+                            dinero(resultado['comisionEmpresa']),
                           ),
 
                           dato(
                             'Ganancia mensajero',
-                            dinero(
-                              resultado['gananciaMensajero'],
-                            ),
+                            dinero(resultado['gananciaMensajero']),
                           ),
                         ],
                       ),

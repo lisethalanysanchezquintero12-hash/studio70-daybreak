@@ -85,3 +85,9 @@ ui-debug.log*
 .vscode/
 # Copias adicionales de seguridad
 *.backup.*
+# STUDIO 70 - Respaldos locales adicionales
+/respaldo_*/
+/respaldo_*.json
+*.bak_*
+*.bak.*
+/revision_*.txt

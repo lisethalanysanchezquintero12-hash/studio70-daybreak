@@ -133,5 +133,30 @@ void main() {
 
     expect(validar(datos), isFalse);
   });
+    test('16 - Rechazar comision diferente al 10%', () {
+    final datos = servicioValido()
+      ..['comisionEmpresa'] = 100
+      ..['gananciaMensajero'] = 11900;
+
+    expect(validar(datos), isFalse);
+  });
+
+  test('17 - Aceptar redondeo correcto de comision', () {
+    final datos = servicioValido()
+      ..['precioTotal'] = 12755
+      ..['comisionEmpresa'] = 1276
+      ..['gananciaMensajero'] = 11479;
+
+    expect(validar(datos), isTrue);
+  });
+
+  test('18 - Rechazar redondeo incorrecto de comision', () {
+    final datos = servicioValido()
+      ..['precioTotal'] = 12755
+      ..['comisionEmpresa'] = 1275
+      ..['gananciaMensajero'] = 11480;
+
+    expect(validar(datos), isFalse);
+  });
 }
 

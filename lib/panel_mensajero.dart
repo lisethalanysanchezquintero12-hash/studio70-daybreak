@@ -1,5 +1,17 @@
+import 'documentacion_mensajero.dart';
+import 'mis_datos_privados.dart';
+import 'notificaciones_fcm.dart';
+import 'firebase_conexiones.dart';
+import 'dispositivo_mensajero.dart';
+
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'servicio_documental.dart';
+
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:geolocator/geolocator.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
@@ -15,10 +27,324 @@ class PanelMensajero extends StatefulWidget {
 
 class _PanelMensajeroState extends State<PanelMensajero> {
   final UbicacionMensajero _ubicacionGPS = UbicacionMensajero();
+  Timer? _monitorGPS;
+
+  final ValueNotifier<Position?> _posicionReciente = ValueNotifier<Position?>(
+    null,
+  );
+
+  bool _procesandoFid = false;
+  bool _registroInicialPendiente = false;
+  String? _uidPanelFcm;
+
+  int _intentosFid = 0;
+  DateTime? _proximoIntentoFid;
+
+  static const List<int> _esperasFid = [15, 30, 60, 120, 300];
+
+  void reiniciarReintentosFid() {
+    _intentosFid = 0;
+    _proximoIntentoFid = null;
+  }
+
+  void programarReintentoFid() {
+    final segundos = _esperasFid[_intentosFid];
+
+    _proximoIntentoFid = DateTime.now().add(Duration(seconds: segundos));
+
+    if (_intentosFid < _esperasFid.length - 1) {
+      _intentosFid++;
+    }
+
+    debugPrint('STUDIO 70: Reintento FCM programado en $segundos segundos');
+  }
+
+  Future<void> procesarIdentificadorPendiente() async {
+    if (!mounted ||
+        _cerrandoSesion ||
+        _procesandoFid ||
+        !NotificacionesFcm.instancia.habilitado) {
+      return;
+    }
+
+    final dispositivo = DispositivoMensajero.instancia;
+
+    if (dispositivo.procesando) return;
+
+    final proximo = _proximoIntentoFid;
+
+    if (proximo != null && DateTime.now().isBefore(proximo)) {
+      return;
+    }
+
+    final usuario = FirebaseConexiones.auth.currentUser;
+
+    if (usuario == null || usuario.isAnonymous || usuario.uid != _uidPanelFcm) {
+      return;
+    }
+
+    final uid = usuario.uid;
+
+    final fid = dispositivo.tomarIdentificadorPendiente();
+
+    if (fid == null && !_registroInicialPendiente) return;
+
+    if (fid != null && dispositivo.identificadorVinculado(fid)) {
+      _registroInicialPendiente = false;
+      reiniciarReintentosFid();
+      debugPrint('STUDIO 70: Evento FCM duplicado omitido');
+      return;
+    }
+
+    _procesandoFid = true;
+
+    try {
+      final registrado = await dispositivo.registrar(fidRecibido: fid);
+
+      if (!mounted ||
+          _cerrandoSesion ||
+          FirebaseConexiones.auth.currentUser?.uid != uid) {
+        return;
+      }
+
+      if (registrado) {
+        _registroInicialPendiente = false;
+        reiniciarReintentosFid();
+
+        debugPrint('STUDIO 70: Identificador FCM actualizado');
+      } else {
+        _registroInicialPendiente = true;
+
+        if (fid != null) {
+          dispositivo.recuperarIdentificadorPendiente(fid);
+        }
+
+        programarReintentoFid();
+
+        debugPrint('STUDIO 70: Actualizacion FCM pendiente de reintento');
+      }
+    } finally {
+      _procesandoFid = false;
+    }
+  }
+
+  StreamSubscription<String>? _escuchaFid;
+  bool _gpsReciente = false;
+
+  Uint8List? _fotoPerfil;
+  MemoryImage? _imagenPerfil;
+  String? _uidFotoPerfil;
+  int _generacionFoto = 0;
+  StreamSubscription<dynamic>? _escuchaSesionFoto;
+
+  bool get _fotografiaHabilitada =>
+      const bool.fromEnvironment('USE_EMULATORS') &&
+      FirebaseConexiones.app.options.projectId == 'demo-studio70-restauracion';
+
+  void _limpiarFotoPerfil() {
+    _generacionFoto++;
+
+    final imagenAnterior = _imagenPerfil;
+
+    _imagenPerfil = null;
+    _fotoPerfil = null;
+    _uidFotoPerfil = null;
+
+    if (imagenAnterior != null) {
+      unawaited(imagenAnterior.evict());
+    }
+  }
+
+  Future<void> _cargarFotoPerfil() async {
+    if (!mounted || _cerrandoSesion || !_fotografiaHabilitada) {
+      return;
+    }
+
+    final usuario = FirebaseConexiones.auth.currentUser;
+
+    if (usuario == null || usuario.isAnonymous || usuario.uid != _uidPanelFcm) {
+      return;
+    }
+
+    final uid = usuario.uid;
+    final generacion = ++_generacionFoto;
+
+    Uint8List? bytes;
+
+    try {
+      bytes = await ServicioDocumental.obtenerFotoPerfilMensajero();
+
+      final actual = FirebaseConexiones.auth.currentUser;
+
+      if (!mounted ||
+          _cerrandoSesion ||
+          generacion != _generacionFoto ||
+          actual == null ||
+          actual.isAnonymous ||
+          actual.uid != uid) {
+        bytes?.fillRange(0, bytes.length, 0);
+        return;
+      }
+
+      final imagenAnterior = _imagenPerfil;
+
+      setState(() {
+        _fotoPerfil = bytes;
+        _imagenPerfil = bytes == null ? null : MemoryImage(bytes);
+        _uidFotoPerfil = bytes == null ? null : uid;
+      });
+
+      if (imagenAnterior != null) {
+        unawaited(imagenAnterior.evict());
+      }
+    } catch (_) {
+      if (!mounted || _cerrandoSesion || generacion != _generacionFoto) {
+        return;
+      }
+
+      setState(_limpiarFotoPerfil);
+
+      debugPrint('STUDIO 70: Fotografia de perfil no disponible.');
+    }
+  }
+
+  Widget _avatarMensajero(String uid) {
+    final usuario = FirebaseConexiones.auth.currentUser;
+
+    final mostrarFoto =
+        !_cerrandoSesion &&
+        usuario != null &&
+        !usuario.isAnonymous &&
+        usuario.uid == uid &&
+        _uidFotoPerfil == uid &&
+        _fotoPerfil != null &&
+        _imagenPerfil != null;
+
+    return CircleAvatar(
+      radius: 45,
+      backgroundColor: _amarillo,
+      child: mostrarFoto
+          ? ClipOval(
+              child: Image(
+                image: _imagenPerfil!,
+                width: 90,
+                height: 90,
+                fit: BoxFit.cover,
+                gaplessPlayback: false,
+                errorBuilder: (context, error, stackTrace) {
+                  return const Icon(
+                    Icons.delivery_dining,
+                    size: 50,
+                    color: Colors.black,
+                  );
+                },
+              ),
+            )
+          : const Icon(Icons.delivery_dining, size: 50, color: Colors.black),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
 
+    _uidPanelFcm = FirebaseConexiones.auth.currentUser?.uid;
+
+    if (_fotografiaHabilitada) {
+      _escuchaSesionFoto = FirebaseConexiones.auth.authStateChanges().listen((
+        usuario,
+      ) {
+        if (!mounted) return;
+
+        if (usuario == null ||
+            usuario.isAnonymous ||
+            usuario.uid != _uidPanelFcm) {
+          setState(_limpiarFotoPerfil);
+        }
+      });
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_cerrandoSesion) {
+          unawaited(_cargarFotoPerfil());
+        }
+      });
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _cerrandoSesion) return;
+
+      final dispositivo = DispositivoMensajero.instancia;
+
+      if (!dispositivo.compatible) return;
+
+      const usarEmuladores = bool.fromEnvironment(
+        'USE_EMULATORS',
+        defaultValue: false,
+      );
+
+      if (!usarEmuladores) return;
+
+      if (NotificacionesFcm.instancia.habilitado) {
+        final uid = FirebaseConexiones.auth.currentUser?.uid;
+
+        _escuchaFid ??= NotificacionesFcm.instancia.cambiosIdentificador.listen(
+          (fid) {
+            if (!mounted || _cerrandoSesion) return;
+
+            if (uid == null ||
+                FirebaseConexiones.auth.currentUser?.uid != uid) {
+              return;
+            }
+
+            dispositivo.guardarIdentificadorPendiente(fid);
+          },
+        );
+      }
+
+      final usuario = FirebaseConexiones.auth.currentUser;
+
+      if (usuario == null ||
+          usuario.isAnonymous ||
+          usuario.uid != _uidPanelFcm) {
+        return;
+      }
+
+      final registrado = await dispositivo.registrar();
+
+      if (!mounted ||
+          _cerrandoSesion ||
+          FirebaseConexiones.auth.currentUser?.uid != _uidPanelFcm) {
+        return;
+      }
+
+      if (!registrado) {
+        if (NotificacionesFcm.instancia.habilitado) {
+          _registroInicialPendiente = true;
+          programarReintentoFid();
+        }
+
+        mostrarMensaje(
+          'No fue posible activar las notificaciones. '
+          'Se reintentara automaticamente en modo FCM.',
+          error: true,
+        );
+      }
+    });
+    _monitorGPS = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!mounted) return;
+
+      unawaited(procesarIdentificadorPendiente());
+
+      final reciente = _ubicacionGPS.gpsReciente;
+
+      _posicionReciente.value = _ubicacionGPS.ultimaPosicionReciente;
+
+      if (_gpsReciente != reciente) {
+        setState(() {
+          _gpsReciente = reciente;
+        });
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         recuperarGPS();
@@ -28,7 +354,7 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
   Future<void> recuperarGPS() async {
     try {
-      final usuario = FirebaseAuth.instance.currentUser;
+      final usuario = FirebaseConexiones.auth.currentUser;
 
       if (usuario == null || usuario.isAnonymous) return;
 
@@ -56,6 +382,12 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
   @override
   void dispose() {
+    _escuchaSesionFoto?.cancel();
+    _limpiarFotoPerfil();
+    _escuchaFid?.cancel();
+    DispositivoMensajero.instancia.limpiarIdentificadorPendiente();
+    _monitorGPS?.cancel();
+    _posicionReciente.dispose();
     _ubicacionGPS.dispose();
     super.dispose();
   }
@@ -64,10 +396,11 @@ class _PanelMensajeroState extends State<PanelMensajero> {
   bool _actualizandoEstado = false;
   bool _cambiandoDisponibilidad = false;
   bool _cerrandoSesion = false;
+  bool _misDatosAbiertos = false;
 
   String? _servicioAceptando;
 
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final FirebaseFirestore _db = FirebaseConexiones.firestore;
   final Color _amarillo = const Color(0xFFFFC107);
 
   bool get _procesando =>
@@ -95,6 +428,47 @@ class _PanelMensajeroState extends State<PanelMensajero> {
     if (valor is! num) return 'No disponible';
 
     return '${valor.toStringAsFixed(2)} km';
+  }
+
+  // DISTANCIA APROXIMADA HASTA LA RECOGIDA
+
+  double? distanciaHastaRecogida(dynamic origen) {
+    final posicion = _ubicacionGPS.ultimaPosicionReciente;
+
+    if (posicion == null || origen is! Map) {
+      return null;
+    }
+
+    final latitud = origen['latitud'];
+    final longitud = origen['longitud'];
+
+    if (latitud is! num || longitud is! num) {
+      return null;
+    }
+
+    if (!latitud.isFinite ||
+        !longitud.isFinite ||
+        latitud.abs() > 90 ||
+        longitud.abs() > 180 ||
+        !posicion.latitude.isFinite ||
+        !posicion.longitude.isFinite ||
+        posicion.latitude.abs() > 90 ||
+        posicion.longitude.abs() > 180) {
+      return null;
+    }
+
+    final metros = Geolocator.distanceBetween(
+      posicion.latitude,
+      posicion.longitude,
+      latitud.toDouble(),
+      longitud.toDouble(),
+    );
+
+    if (!metros.isFinite || metros < 0) {
+      return null;
+    }
+
+    return metros / 1000;
   }
 
   // FORMATO DE DURACION
@@ -147,12 +521,28 @@ class _PanelMensajeroState extends State<PanelMensajero> {
   Future<void> cerrarSesion() async {
     if (_procesando) return;
 
+    final dispositivo = DispositivoMensajero.instancia;
+
+    if (dispositivo.procesando) {
+      mostrarMensaje(
+        'Estamos actualizando las notificaciones. '
+        'Espera un momento e intenta nuevamente.',
+        error: true,
+      );
+      return;
+    }
+
+    final uidCierre = FirebaseConexiones.auth.currentUser?.uid;
+
+    dispositivo.limpiarIdentificadorPendiente();
+
     setState(() {
       _cerrandoSesion = true;
+      _limpiarFotoPerfil();
     });
 
     try {
-      final usuario = FirebaseAuth.instance.currentUser;
+      final usuario = FirebaseConexiones.auth.currentUser;
 
       if (usuario != null && !usuario.isAnonymous) {
         final referencia = _db.collection('mensajeros').doc(usuario.uid);
@@ -173,8 +563,20 @@ class _PanelMensajeroState extends State<PanelMensajero> {
         }
       }
       _ubicacionGPS.detener();
-      await FirebaseAuth.instance.signOut();
-      await FirebaseAuth.instance.signInAnonymously();
+      final desvinculado = await DispositivoMensajero.instancia.desvincular();
+
+      if (!mounted) return;
+
+      if (!desvinculado) {
+        mostrarMensaje(
+          'No fue posible desvincular el dispositivo. Intenta nuevamente.',
+          error: true,
+        );
+        return;
+      }
+
+      await FirebaseConexiones.auth.signOut();
+      await FirebaseConexiones.auth.signInAnonymously();
 
       if (!mounted) return;
 
@@ -183,8 +585,67 @@ class _PanelMensajeroState extends State<PanelMensajero> {
       mostrarMensaje('No fue posible cerrar sesión: $e', error: true);
     } finally {
       if (mounted) {
+        final usuarioActual = FirebaseConexiones.auth.currentUser;
+
+        if (NotificacionesFcm.instancia.habilitado &&
+            uidCierre != null &&
+            usuarioActual != null &&
+            !usuarioActual.isAnonymous &&
+            usuarioActual.uid == uidCierre &&
+            usuarioActual.uid == _uidPanelFcm) {
+          dispositivo.limpiarIdentificadorPendiente();
+
+          _registroInicialPendiente = true;
+
+          reiniciarReintentosFid();
+          programarReintentoFid();
+
+          debugPrint('STUDIO 70: Recuperacion FCM tras cierre interrumpido');
+        }
+
         setState(() {
           _cerrandoSesion = false;
+        });
+
+        if (usuarioActual != null &&
+            !usuarioActual.isAnonymous &&
+            usuarioActual.uid == _uidPanelFcm) {
+          unawaited(_cargarFotoPerfil());
+        }
+      }
+    }
+  }
+
+  Future<void> reconectarGPS(String uid) async {
+    if (_procesando) return;
+
+    setState(() {
+      _cambiandoDisponibilidad = true;
+    });
+
+    try {
+      _ubicacionGPS.detener();
+
+      final iniciado = await _ubicacionGPS.iniciar(uid);
+
+      if (!mounted) return;
+
+      setState(() {
+        _gpsReciente = _ubicacionGPS.gpsReciente;
+      });
+
+      mostrarMensaje(
+        iniciado
+            ? 'Conexion GPS recuperada correctamente.'
+            : 'No fue posible recuperar el GPS. Verifica tu conexion.',
+        error: !iniciado,
+      );
+    } catch (e) {
+      mostrarMensaje('Error al recuperar la conexion GPS.', error: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _cambiandoDisponibilidad = false;
         });
       }
     }
@@ -242,6 +703,13 @@ class _PanelMensajeroState extends State<PanelMensajero> {
   Future<void> aceptarServicio(String servicioId) async {
     if (_procesando) return;
 
+    if (!_ubicacionGPS.gpsReciente) {
+      mostrarMensaje(
+        'Tu GPS no está actualizado. Verifica tu conexión.',
+        error: true,
+      );
+      return;
+    }
     setState(() {
       _aceptando = true;
       _servicioAceptando = servicioId;
@@ -273,9 +741,16 @@ class _PanelMensajeroState extends State<PanelMensajero> {
       );
 
       if (confirmar != true || !mounted) return;
-
-      final funcion = FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('aceptarServicio');
+      if (!_ubicacionGPS.gpsReciente) {
+        mostrarMensaje(
+          'Se perdió la conexión GPS. Intenta nuevamente.',
+          error: true,
+        );
+        return;
+      }
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'aceptarServicio',
+      );
 
       final respuesta = await funcion.call({'servicioId': servicioId});
 
@@ -346,8 +821,9 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
       if (confirmar != true || !mounted) return;
 
-      final funcion = FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('actualizarEstadoServicio');
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'actualizarEstadoServicio',
+      );
 
       final respuesta = await funcion.call({
         'servicioId': servicioId,
@@ -527,7 +1003,10 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
                       const SizedBox(height: 5),
 
-                      const Text('Distancia'),
+                      const Text(
+                        'Distancia del domicilio',
+                        textAlign: TextAlign.center,
+                      ),
 
                       Text(
                         formatoDistancia(datos['distanciaKm']),
@@ -562,6 +1041,62 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                   ),
                 ),
               ],
+            ),
+
+            const SizedBox(height: 15),
+
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFBFDBFE)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.my_location,
+                    color: Color(0xFF2563EB),
+                    size: 32,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Distancia hasta la recogida',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 5),
+                        ValueListenableBuilder<Position?>(
+                          valueListenable: _posicionReciente,
+                          builder: (context, posicion, child) {
+                            final distanciaRecogida = distanciaHastaRecogida(
+                              datos['origenAproximado'],
+                            );
+
+                            return Text(
+                              distanciaRecogida == null
+                                  ? 'No disponible'
+                                  : '${distanciaRecogida.toStringAsFixed(1)} km',
+                              style: const TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2563EB),
+                              ),
+                            );
+                          },
+                        ),
+                        const Text(
+                          'Aproximada en linea recta',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
 
             const SizedBox(height: 15),
@@ -872,7 +1407,7 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
   @override
   Widget build(BuildContext context) {
-    final usuario = FirebaseAuth.instance.currentUser;
+    final usuario = FirebaseConexiones.auth.currentUser;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF2F2F2),
@@ -913,6 +1448,7 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                 if (datos == null ||
                     datos['activo'] != true ||
                     datos['rol'] != 'mensajero') {
+                  _ubicacionGPS.detener();
                   return const Center(child: Text('Acceso no autorizado'));
                 }
 
@@ -923,204 +1459,362 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                 final ocupado = servicioId is String && servicioId.isNotEmpty;
 
                 final disponible = datos['disponible'] == true && !ocupado;
+                final disponibleReal = disponible && _gpsReciente;
+                return SafeArea(
+                  top: false,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
 
-                return Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 650),
 
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 650),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
 
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _avatarMensajero(usuario.uid),
 
-                        children: [
-                          CircleAvatar(
-                            radius: 45,
-                            backgroundColor: _amarillo,
+                            const SizedBox(height: 20),
 
-                            child: const Icon(
-                              Icons.delivery_dining,
-                              size: 50,
-                              color: Colors.black,
+                            Text(
+                              'Hola, $nombre',
+
+                              textAlign: TextAlign.center,
+
+                              style: const TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
 
-                          const SizedBox(height: 20),
+                            const SizedBox(height: 8),
 
-                          Text(
-                            'Hola, $nombre',
+                            const Text(
+                              'Bienvenido a tu panel de trabajo',
 
-                            textAlign: TextAlign.center,
-
-                            style: const TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
+                              textAlign: TextAlign.center,
                             ),
-                          ),
 
-                          const SizedBox(height: 8),
+                            if (const bool.fromEnvironment('USE_EMULATORS') &&
+                                FirebaseConexiones.app.options.projectId ==
+                                    'demo-studio70-restauracion') ...[
+                              const SizedBox(height: 20),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _amarillo,
+                                  foregroundColor: Colors.black,
+                                  padding: const EdgeInsets.all(16),
+                                ),
+                                onPressed:
+                                    _procesando || ocupado || disponibleReal
+                                    ? null
+                                    : () async {
+                                        final actual =
+                                            FirebaseConexiones.auth.currentUser;
 
-                          const Text(
-                            'Bienvenido a tu panel de trabajo',
+                                        if (actual == null ||
+                                            actual.isAnonymous ||
+                                            actual.uid != usuario.uid) {
+                                          return;
+                                        }
 
-                            textAlign: TextAlign.center,
-                          ),
+                                        await Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) =>
+                                                const DocumentacionMensajero(),
+                                          ),
+                                        );
 
-                          const SizedBox(height: 25),
+                                        if (!mounted || _cerrandoSesion) {
+                                          return;
+                                        }
 
-                          Card(
-                            child: SwitchListTile(
-                              title: Text(
-                                ocupado
-                                    ? 'Ocupado'
-                                    : disponible
-                                    ? 'Disponible'
-                                    : 'No disponible',
+                                        final sesionActual =
+                                            FirebaseConexiones.auth.currentUser;
 
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
+                                        if (sesionActual == null ||
+                                            sesionActual.isAnonymous ||
+                                            sesionActual.uid != usuario.uid) {
+                                          return;
+                                        }
 
-                                  color: ocupado
-                                      ? Colors.orange
-                                      : disponible
-                                      ? Colors.green
-                                      : Colors.grey,
+                                        await _cargarFotoPerfil();
+                                      },
+                                icon: const Icon(Icons.folder_shared),
+                                label: const Text('Mi documentación'),
+                              ),
+                              const SizedBox(height: 10),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _amarillo,
+                                  foregroundColor: Colors.black,
+                                  padding: const EdgeInsets.all(16),
+                                ),
+                                onPressed:
+                                    _procesando ||
+                                        ocupado ||
+                                        disponibleReal ||
+                                        _misDatosAbiertos
+                                    ? null
+                                    : () async {
+                                        if (!mounted ||
+                                            _procesando ||
+                                            _misDatosAbiertos) {
+                                          return;
+                                        }
+
+                                        final actual =
+                                            FirebaseConexiones.auth.currentUser;
+
+                                        if (actual == null ||
+                                            actual.isAnonymous ||
+                                            actual.uid != usuario.uid ||
+                                            actual.uid != _uidPanelFcm) {
+                                          return;
+                                        }
+
+                                        final uid = actual.uid;
+
+                                        setState(() {
+                                          _misDatosAbiertos = true;
+                                        });
+
+                                        try {
+                                          await showDialog<void>(
+                                            context: context,
+                                            barrierDismissible: false,
+                                            builder: (_) =>
+                                                MisDatosPrivados(uid: uid),
+                                          );
+                                        } finally {
+                                          if (mounted) {
+                                            setState(() {
+                                              _misDatosAbiertos = false;
+                                            });
+                                          }
+                                        }
+                                      },
+                                icon: const Icon(Icons.badge_outlined),
+                                label: const Text(
+                                  'Mis datos personales y vehiculares',
                                 ),
                               ),
-
-                              subtitle: Text(
-                                ocupado
-                                    ? 'Tienes un servicio activo'
-                                    : disponible
-                                    ? 'Recibiendo servicios'
-                                    : 'No estás recibiendo servicios',
-                              ),
-
-                              secondary: Icon(
-                                Icons.circle,
-
-                                color: ocupado
-                                    ? Colors.orange
-                                    : disponible
-                                    ? Colors.green
-                                    : Colors.grey,
-                              ),
-
-                              value: disponible,
-
-                              onChanged: _procesando || ocupado
-                                  ? null
-                                  : (valor) {
-                                      cambiarDisponibilidad(usuario.uid, valor);
-                                    },
-                            ),
-                          ),
-
-                          const SizedBox(height: 25),
-
-                          if (ocupado) ...[
-                            const Text(
-                              'Mi servicio actual',
-
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-
-                            const SizedBox(height: 15),
-
-                            servicioActual(servicioId),
-                          ] else ...[
-                            const Text(
-                              'Servicios disponibles',
-
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-
-                            const SizedBox(height: 15),
-
-                            if (disponible)
-                              serviciosDisponibles()
-                            else
-                              const Card(
-                                child: Padding(
-                                  padding: EdgeInsets.all(30),
-
-                                  child: Column(
-                                    children: [
-                                      Icon(
-                                        Icons.power_settings_new,
-                                        size: 50,
-                                        color: Colors.grey,
-                                      ),
-
-                                      SizedBox(height: 15),
-
-                                      Text(
-                                        'Estás desconectado',
-
-                                        style: TextStyle(
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-
-                                      SizedBox(height: 8),
-
-                                      Text(
-                                        'Activa tu disponibilidad '
-                                        'para recibir nuevos servicios.',
-
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ],
+                              if (ocupado || disponibleReal)
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 8),
+                                  child: Text(
+                                    'Debes estar no disponible para gestionar tus documentos.',
+                                    textAlign: TextAlign.center,
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
 
-                          const SizedBox(height: 25),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFFFC107),
-                              foregroundColor: Colors.black,
-                              padding: const EdgeInsets.all(18),
-                            ),
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (context) => HistorialMensajero(),
+                            const SizedBox(height: 25),
+
+                            Card(
+                              child: SwitchListTile(
+                                title: Text(
+                                  ocupado
+                                      ? 'Ocupado'
+                                      : disponibleReal
+                                      ? 'Disponible'
+                                      : disponible
+                                      ? 'GPS sin conexión reciente'
+                                      : 'No disponible',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: ocupado
+                                        ? Colors.orange
+                                        : disponibleReal
+                                        ? Colors.green
+                                        : disponible
+                                        ? Colors.red
+                                        : Colors.grey,
+                                  ),
                                 ),
-                              );
-                            },
-                            icon: const Icon(Icons.account_balance_wallet),
-                            label: const Text('MIS GANANCIAS E HISTORIAL'),
-                          ),
-
-                          const SizedBox(height: 15),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.black,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.all(18),
+                                subtitle: Text(
+                                  ocupado
+                                      ? _gpsReciente
+                                            ? 'Tienes un servicio activo'
+                                            : 'Servicio activo - GPS sin actualizar'
+                                      : disponibleReal
+                                      ? 'GPS actualizado - Recibiendo servicios'
+                                      : disponible
+                                      ? 'Esperando conexión GPS'
+                                      : 'No estás recibiendo servicios',
+                                ),
+                                secondary: Icon(
+                                  Icons.circle,
+                                  color: ocupado
+                                      ? Colors.orange
+                                      : disponibleReal
+                                      ? Colors.green
+                                      : disponible
+                                      ? Colors.red
+                                      : Colors.grey,
+                                ),
+                                value: disponible,
+                                onChanged: _procesando || ocupado
+                                    ? null
+                                    : (valor) {
+                                        cambiarDisponibilidad(
+                                          usuario.uid,
+                                          valor,
+                                        );
+                                      },
+                              ),
                             ),
 
-                            onPressed: _procesando ? null : cerrarSesion,
+                            const SizedBox(height: 25),
 
-                            icon: const Icon(Icons.logout),
+                            if ((disponible || ocupado) && !_gpsReciente) ...[
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _amarillo,
+                                  foregroundColor: Colors.black,
+                                  padding: const EdgeInsets.all(18),
+                                ),
+                                onPressed: _procesando
+                                    ? null
+                                    : () => reconectarGPS(usuario.uid),
+                                icon: const Icon(Icons.gps_fixed),
+                                label: const Text('RECUPERAR GPS'),
+                              ),
+                              const SizedBox(height: 20),
+                            ],
+                            if (ocupado) ...[
+                              const Text(
+                                'Mi servicio actual',
 
-                            label: Text(
-                              _cerrandoSesion
-                                  ? 'Cerrando sesión...'
-                                  : 'Cerrar sesión',
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+
+                              const SizedBox(height: 15),
+
+                              servicioActual(servicioId),
+                            ] else ...[
+                              const Text(
+                                'Servicios disponibles',
+
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+
+                              const SizedBox(height: 15),
+
+                              if (disponibleReal)
+                                serviciosDisponibles()
+                              else if (disponible)
+                                const Card(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(25),
+                                    child: Column(
+                                      children: [
+                                        Icon(
+                                          Icons.gps_off,
+                                          size: 50,
+                                          color: Colors.red,
+                                        ),
+                                        SizedBox(height: 15),
+                                        Text(
+                                          'GPS sin conexión reciente',
+                                          style: TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        SizedBox(height: 10),
+                                        Text(
+                                          'Verifica tu ubicación y conexión a internet '
+                                          'para volver a recibir servicios.',
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              else
+                                const Card(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(30),
+
+                                    child: Column(
+                                      children: [
+                                        Icon(
+                                          Icons.power_settings_new,
+                                          size: 50,
+                                          color: Colors.grey,
+                                        ),
+
+                                        SizedBox(height: 15),
+
+                                        Text(
+                                          'Estás desconectado',
+
+                                          style: TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+
+                                        SizedBox(height: 8),
+
+                                        Text(
+                                          'Activa tu disponibilidad '
+                                          'para recibir nuevos servicios.',
+
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
+
+                            const SizedBox(height: 25),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFFFC107),
+                                foregroundColor: Colors.black,
+                                padding: const EdgeInsets.all(18),
+                              ),
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (context) => HistorialMensajero(),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.account_balance_wallet),
+                              label: const Text('MIS GANANCIAS E HISTORIAL'),
                             ),
-                          ),
-                        ],
+
+                            const SizedBox(height: 15),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.black,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.all(18),
+                              ),
+
+                              onPressed: _procesando ? null : cerrarSesion,
+
+                              icon: const Icon(Icons.logout),
+
+                              label: Text(
+                                _cerrandoSesion
+                                    ? 'Cerrando sesión...'
+                                    : 'Cerrar sesión',
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

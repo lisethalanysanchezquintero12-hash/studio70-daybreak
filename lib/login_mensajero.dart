@@ -1,16 +1,15 @@
+import 'firebase_conexiones.dart';
 
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'panel_mensajero.dart';
 
+import 'panel_mensajero.dart';
 
 class LoginMensajero extends StatefulWidget {
   const LoginMensajero({super.key});
 
   @override
-  State<LoginMensajero> createState() =>
-      _LoginMensajeroState();
+  State<LoginMensajero> createState() => _LoginMensajeroState();
 }
 
 class _LoginMensajeroState extends State<LoginMensajero> {
@@ -49,17 +48,14 @@ class _LoginMensajeroState extends State<LoginMensajero> {
     bool autenticado = false;
 
     try {
-      final credencial = await FirebaseAuth.instance
-          .signInWithEmailAndPassword(
-        email: correo,
-        password: password,
-      );
+      final credencial = await FirebaseConexiones.auth
+          .signInWithEmailAndPassword(email: correo, password: password);
 
       autenticado = true;
 
       final uid = credencial.user!.uid;
 
-      final documento = await FirebaseFirestore.instance
+      final documento = await FirebaseConexiones.firestore
           .collection('mensajeros')
           .doc(uid)
           .get();
@@ -70,7 +66,7 @@ class _LoginMensajeroState extends State<LoginMensajero> {
           datos == null ||
           datos['rol'] != 'mensajero' ||
           datos['activo'] != true) {
-        await FirebaseAuth.instance.signOut();
+        await FirebaseConexiones.auth.signOut();
         autenticado = false;
 
         if (!mounted) return;
@@ -89,24 +85,21 @@ class _LoginMensajeroState extends State<LoginMensajero> {
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-  const SnackBar(
-    content: Text('Inicio de sesión exitoso'),
-    backgroundColor: Colors.green,
-  ),
-);
+        const SnackBar(
+          content: Text('Inicio de sesión exitoso'),
+          backgroundColor: Colors.green,
+        ),
+      );
 
-if (!mounted) return;
+      if (!mounted) return;
 
-Navigator.pushReplacement(
-  context,
-  MaterialPageRoute(
-    builder: (context) => const PanelMensajero(),
-  ),
-);
-
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const PanelMensajero()),
+      );
     } on FirebaseAuthException catch (e) {
       if (autenticado) {
-        await FirebaseAuth.instance.signOut();
+        await FirebaseConexiones.auth.signOut();
       }
 
       if (!mounted) return;
@@ -122,10 +115,9 @@ Navigator.pushReplacement(
           _mensaje = 'No fue posible iniciar sesión.';
         }
       });
-
     } catch (e) {
       if (autenticado) {
-        await FirebaseAuth.instance.signOut();
+        await FirebaseConexiones.auth.signOut();
       }
 
       if (!mounted) return;
@@ -133,7 +125,6 @@ Navigator.pushReplacement(
       setState(() {
         _mensaje = 'Error al verificar la cuenta.';
       });
-
     } finally {
       if (mounted) {
         setState(() {
@@ -159,9 +150,7 @@ Navigator.pushReplacement(
           padding: const EdgeInsets.all(25),
 
           child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: 450,
-            ),
+            constraints: const BoxConstraints(maxWidth: 450),
 
             child: Column(
               children: [
@@ -180,10 +169,7 @@ Navigator.pushReplacement(
                 const Text(
                   'Acceso de mensajeros',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
                 ),
 
                 const SizedBox(height: 10),
@@ -245,14 +231,10 @@ Navigator.pushReplacement(
                       foregroundColor: Colors.black,
                     ),
 
-                    onPressed: _cargando
-                        ? null
-                        : iniciarSesion,
+                    onPressed: _cargando ? null : iniciarSesion,
 
                     child: _cargando
-                        ? const CircularProgressIndicator(
-                            color: Colors.black,
-                          )
+                        ? const CircularProgressIndicator(color: Colors.black)
                         : const Text(
                             'Iniciar sesión',
                             style: TextStyle(
@@ -281,10 +263,7 @@ Navigator.pushReplacement(
                 const Text(
                   'Acceso exclusivo para mensajeros autorizados',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: Colors.grey, fontSize: 12),
                 ),
               ],
             ),

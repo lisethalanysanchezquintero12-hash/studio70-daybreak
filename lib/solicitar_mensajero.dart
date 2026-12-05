@@ -1,3 +1,5 @@
+import 'firebase_conexiones.dart';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
@@ -9,12 +11,10 @@ class SolicitarMensajero extends StatefulWidget {
   const SolicitarMensajero({super.key});
 
   @override
-  State<SolicitarMensajero> createState() =>
-      _SolicitarMensajeroState();
+  State<SolicitarMensajero> createState() => _SolicitarMensajeroState();
 }
 
-class _SolicitarMensajeroState
-    extends State<SolicitarMensajero> {
+class _SolicitarMensajeroState extends State<SolicitarMensajero> {
   final _formKey = GlobalKey<FormState>();
 
   final _nombreController = TextEditingController();
@@ -45,15 +45,10 @@ class _SolicitarMensajeroState
   String _formatoPesos(num valor) {
     final texto = valor.round().toString();
 
-    return '\$${texto.replaceAllMapped(
-      RegExp(r'\B(?=(\d{3})+(?!\d))'),
-      (coincidencia) => '.',
-    )}';
+    return '\$${texto.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (coincidencia) => '.')}';
   }
 
-  void _cambiarRecogida(
-    UbicacionSeleccionada? ubicacion,
-  ) {
+  void _cambiarRecogida(UbicacionSeleccionada? ubicacion) {
     if (_confirmando || _confirmado) return;
 
     setState(() {
@@ -66,9 +61,7 @@ class _SolicitarMensajeroState
     _cotizarAutomaticamente();
   }
 
-  void _cambiarEntrega(
-    UbicacionSeleccionada? ubicacion,
-  ) {
+  void _cambiarEntrega(UbicacionSeleccionada? ubicacion) {
     if (_confirmando || _confirmado) return;
 
     setState(() {
@@ -110,38 +103,36 @@ class _SolicitarMensajeroState
     });
 
     try {
-      final funcion = FirebaseFunctions.instanceFor(
-        region: 'us-central1',
-      ).httpsCallable('cotizarServicio');
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'cotizarServicio',
+      );
 
       final respuesta = await funcion.call({
-  'origen': {
-    'latitud': origen.latitud,
-    'longitud': origen.longitud,
-    'direccion': origen.direccion,
-    'municipio': origen.municipio,
-    'barrio': origen.barrio,
-    'departamento': origen.departamento,
-    'placeId': origen.placeId,
-  },
-  'destino': {
-    'latitud': destino.latitud,
-    'longitud': destino.longitud,
-    'direccion': destino.direccion,
-    'municipio': destino.municipio,
-    'barrio': destino.barrio,
-    'departamento': destino.departamento,
-    'placeId': destino.placeId,
-  },
-});
+        'origen': {
+          'latitud': origen.latitud,
+          'longitud': origen.longitud,
+          'direccion': origen.direccion,
+          'municipio': origen.municipio,
+          'barrio': origen.barrio,
+          'departamento': origen.departamento,
+          'placeId': origen.placeId,
+        },
+        'destino': {
+          'latitud': destino.latitud,
+          'longitud': destino.longitud,
+          'direccion': destino.direccion,
+          'municipio': destino.municipio,
+          'barrio': destino.barrio,
+          'departamento': destino.departamento,
+          'placeId': destino.placeId,
+        },
+      });
 
       if (!mounted || version != _versionDirecciones) {
         return;
       }
 
-      final datos = Map<String, dynamic>.from(
-        respuesta.data as Map,
-      );
+      final datos = Map<String, dynamic>.from(respuesta.data as Map);
 
       if (datos['exitoso'] != true) {
         throw Exception('Cotización no disponible');
@@ -156,8 +147,7 @@ class _SolicitarMensajeroState
       }
 
       setState(() {
-        _error = e.message ??
-            'No fue posible calcular el servicio.';
+        _error = e.message ?? 'No fue posible calcular el servicio.';
       });
     } catch (e) {
       if (!mounted || version != _versionDirecciones) {
@@ -203,9 +193,7 @@ class _SolicitarMensajeroState
           labelText: titulo,
           hintText: ejemplo,
           prefixIcon: Icon(icono),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         ),
         validator: (valor) {
           if (valor == null || valor.trim().isEmpty) {
@@ -221,9 +209,7 @@ class _SolicitarMensajeroState
   String _formatoDuracion(dynamic valor) {
     final texto = valor.toString();
 
-    final segundos = double.tryParse(
-      texto.replaceAll('s', ''),
-    );
+    final segundos = double.tryParse(texto.replaceAll('s', ''));
 
     if (segundos == null) {
       return texto;
@@ -241,14 +227,11 @@ class _SolicitarMensajeroState
       return const SizedBox.shrink();
     }
 
-    final distancia =
-        (datos['distanciaKm'] as num).toStringAsFixed(2);
+    final distancia = (datos['distanciaKm'] as num).toStringAsFixed(2);
 
     final precio = datos['precioTotal'] as num;
 
-    final duracion = _formatoDuracion(
-      datos['duracion'],
-    );
+    final duracion = _formatoDuracion(datos['duracion']);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 24),
@@ -260,18 +243,11 @@ class _SolicitarMensajeroState
       ),
       child: Column(
         children: [
-          const Icon(
-            Icons.delivery_dining,
-            size: 45,
-            color: Colors.black,
-          ),
+          const Icon(Icons.delivery_dining, size: 45, color: Colors.black),
           const SizedBox(height: 10),
           const Text(
             'Valor del servicio',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
-            ),
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 6),
           Text(
@@ -286,8 +262,7 @@ class _SolicitarMensajeroState
           const Text('Pesos colombianos'),
           const Divider(height: 30),
           Row(
-            mainAxisAlignment:
-                MainAxisAlignment.spaceEvenly,
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
               Column(
                 children: [
@@ -339,16 +314,9 @@ class _SolicitarMensajeroState
     final destino = _entrega;
     final id = _cotizacion?['cotizacionId'];
 
-    if (origen == null ||
-        destino == null ||
-        id is! String ||
-        id.isEmpty) {
+    if (origen == null || destino == null || id is! String || id.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Debes cotizar nuevamente.',
-          ),
-        ),
+        const SnackBar(content: Text('Debes cotizar nuevamente.')),
       );
 
       return;
@@ -361,39 +329,33 @@ class _SolicitarMensajeroState
     });
 
     try {
-      final funcion = FirebaseFunctions.instanceFor(
-        region: 'us-central1',
-      ).httpsCallable('confirmarServicio');
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'confirmarServicio',
+      );
 
       final respuesta = await funcion.call({
-  'cotizacionId': id,
-  'nombre': _nombreController.text.trim(),
-  'telefono': _telefonoController.text.trim(),
-  'descripcion': _descripcionController.text.trim(),
-  'direccionRecogida': origen.direccion,
-  'direccionEntrega': destino.direccion,
-  'municipioRecogida': origen.municipio,
-  'barrioRecogida': origen.barrio,
-  'departamentoRecogida': origen.departamento,
-  'municipioEntrega': destino.municipio,
-  'barrioEntrega': destino.barrio,
-  'departamentoEntrega': destino.departamento,
-});
+        'cotizacionId': id,
+        'nombre': _nombreController.text.trim(),
+        'telefono': _telefonoController.text.trim(),
+        'descripcion': _descripcionController.text.trim(),
+        'direccionRecogida': origen.direccion,
+        'direccionEntrega': destino.direccion,
+        'municipioRecogida': origen.municipio,
+        'barrioRecogida': origen.barrio,
+        'departamentoRecogida': origen.departamento,
+        'municipioEntrega': destino.municipio,
+        'barrioEntrega': destino.barrio,
+        'departamentoEntrega': destino.departamento,
+      });
 
       if (!mounted) return;
 
-      final datos = Map<String, dynamic>.from(
-        respuesta.data as Map,
-      );
+      final datos = Map<String, dynamic>.from(respuesta.data as Map);
 
       final codigo = datos['codigoRastreo'];
 
-      if (datos['exitoso'] != true ||
-          codigo is! String ||
-          codigo.isEmpty) {
-        throw StateError(
-          'Respuesta de confirmación incompleta',
-        );
+      if (datos['exitoso'] != true || codigo is! String || codigo.isEmpty) {
+        throw StateError('Respuesta de confirmación incompleta');
       }
 
       setState(() {
@@ -406,16 +368,9 @@ class _SolicitarMensajeroState
         builder: (dialogContext) => AlertDialog(
           title: const Column(
             children: [
-              Icon(
-                Icons.check_circle,
-                color: Colors.green,
-                size: 65,
-              ),
+              Icon(Icons.check_circle, color: Colors.green, size: 65),
               SizedBox(height: 12),
-              Text(
-                '¡Servicio confirmado!',
-                textAlign: TextAlign.center,
-              ),
+              Text('¡Servicio confirmado!', textAlign: TextAlign.center),
             ],
           ),
           content: Column(
@@ -428,9 +383,7 @@ class _SolicitarMensajeroState
               const SizedBox(height: 20),
               const Text(
                 'Código de seguimiento',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                ),
+                style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 10),
               Container(
@@ -478,11 +431,7 @@ class _SolicitarMensajeroState
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e.message ?? 'No se pudo confirmar.',
-          ),
-        ),
+        SnackBar(content: Text(e.message ?? 'No se pudo confirmar.')),
       );
 
       if (e.code == 'failed-precondition') {
@@ -530,14 +479,11 @@ class _SolicitarMensajeroState
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: 500,
-                ),
+                constraints: const BoxConstraints(maxWidth: 500),
                 child: Form(
                   key: _formKey,
                   child: Column(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.stretch,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Icon(
                         Icons.delivery_dining,
@@ -558,25 +504,20 @@ class _SolicitarMensajeroState
                         'Selecciona las direcciones y '
                         'conoce el precio de tu envío.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.black54,
-                          fontSize: 15,
-                        ),
+                        style: TextStyle(color: Colors.black54, fontSize: 15),
                       ),
                       const SizedBox(height: 30),
 
                       BuscadorDirecciones(
                         titulo: 'Dirección de recogida',
-                        ejemplo:
-                            'Escribe la dirección de origen',
+                        ejemplo: 'Escribe la dirección de origen',
                         icono: Icons.my_location,
                         onSeleccionada: _cambiarRecogida,
                       ),
 
                       BuscadorDirecciones(
                         titulo: 'Dirección de entrega',
-                        ejemplo:
-                            'Escribe la dirección de destino',
+                        ejemplo: 'Escribe la dirección de destino',
                         icono: Icons.location_on,
                         onSeleccionada: _cambiarEntrega,
                       ),
@@ -586,38 +527,26 @@ class _SolicitarMensajeroState
                           padding: EdgeInsets.all(20),
                           child: Column(
                             children: [
-                              CircularProgressIndicator(
-                                color: Colors.amber,
-                              ),
+                              CircularProgressIndicator(color: Colors.amber),
                               SizedBox(height: 12),
-                              Text(
-                                'Calculando el valor del envío...',
-                              ),
+                              Text('Calculando el valor del envío...'),
                             ],
                           ),
                         ),
 
                       if (_error.isNotEmpty)
                         Padding(
-                          padding: const EdgeInsets.only(
-                            bottom: 20,
-                          ),
+                          padding: const EdgeInsets.only(bottom: 20),
                           child: Column(
                             children: [
                               Text(
                                 _error,
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Colors.red,
-                                ),
+                                style: const TextStyle(color: Colors.red),
                               ),
                               TextButton(
-                                onPressed: _cotizando
-                                    ? null
-                                    : _cotizarServicio,
-                                child: const Text(
-                                  'Intentar nuevamente',
-                                ),
+                                onPressed: _cotizando ? null : _cotizarServicio,
+                                child: const Text('Intentar nuevamente'),
                               ),
                             ],
                           ),
@@ -629,10 +558,7 @@ class _SolicitarMensajeroState
                         MapaRecorrido(
                           origen: _recogida!,
                           destino: _entrega!,
-                          polyline:
-                              _cotizacion!['polyline']
-                                      as String? ??
-                                  '',
+                          polyline: _cotizacion!['polyline'] as String? ?? '',
                         ),
 
                       _mostrarCotizacion(),
@@ -665,41 +591,33 @@ class _SolicitarMensajeroState
                       ElevatedButton(
                         onPressed:
                             _cotizacion != null &&
-                                    !_cotizando &&
-                                    !_confirmando &&
-                                    !_confirmado
-                                ? _confirmarServicio
-                                : null,
+                                !_cotizando &&
+                                !_confirmando &&
+                                !_confirmado
+                            ? _confirmarServicio
+                            : null,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.amber,
                           foregroundColor: Colors.black,
-                          padding:
-                              const EdgeInsets.symmetric(
-                            vertical: 18,
-                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 18),
                           shape: RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(12),
                           ),
                         ),
                         child: _confirmando
                             ? const Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.center,
+                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   SizedBox(
                                     width: 22,
                                     height: 22,
-                                    child:
-                                        CircularProgressIndicator(
+                                    child: CircularProgressIndicator(
                                       strokeWidth: 3,
                                       color: Colors.black,
                                     ),
                                   ),
                                   SizedBox(width: 12),
-                                  Text(
-                                    'Confirmando servicio...',
-                                  ),
+                                  Text('Confirmando servicio...'),
                                 ],
                               )
                             : Text(

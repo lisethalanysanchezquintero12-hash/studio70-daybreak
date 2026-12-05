@@ -1,6 +1,9 @@
 ﻿import 'package:cloud_firestore/cloud_firestore.dart';
 
 class ValidadorFinanciero {
+  static const int tarifaMinima = 6000;
+  static const double porcentajeComision = 0.10;
+
   static bool esServicioValido(
     Map<String, dynamic> datos, {
     DateTime? ahora,
@@ -20,21 +23,33 @@ class ValidadorFinanciero {
       return false;
     }
 
-    if (precio < 6000 ||
+    if (precio < tarifaMinima ||
         comision < 0 ||
         ganancia < 0) {
       return false;
     }
 
-    if (comision + ganancia != precio) {
+    // VALIDAR COMISION DEL 10%
+    final comisionEsperada =
+        (precio * porcentajeComision).round();
+
+    if (comision != comisionEsperada) {
       return false;
     }
 
+    // VALIDAR GANANCIA DEL MENSAJERO
+    if (ganancia != precio - comisionEsperada) {
+      return false;
+    }
+
+    // VALIDAR FECHA DE ENTREGA
     if (fecha is! Timestamp) {
       return false;
     }
 
-    if (fecha.toDate().isAfter(ahora ?? DateTime.now())) {
+    if (fecha.toDate().isAfter(
+      ahora ?? DateTime.now(),
+    )) {
       return false;
     }
 

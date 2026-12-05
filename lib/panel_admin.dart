@@ -1,3 +1,5 @@
+import 'firebase_conexiones.dart';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -37,8 +39,9 @@ class PanelAdmin extends StatelessWidget {
     String estado,
   ) async {
     try {
-      final funcion = FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('cambiarEstadoServicioAdmin');
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'cambiarEstadoServicioAdmin',
+      );
 
       await funcion.call({'servicioId': id, 'nuevoEstado': estado});
 
@@ -74,7 +77,7 @@ class PanelAdmin extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
+      stream: FirebaseConexiones.auth.authStateChanges(),
       builder: (context, authSnapshot) {
         if (authSnapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
@@ -98,6 +101,60 @@ class PanelAdmin extends StatelessWidget {
             foregroundColor: Colors.white,
             title: const Text('STUDIO 70 | ADMIN'),
             actions: [
+              IconButton(
+                icon: const Icon(
+                  Icons.logout,
+                  color: Colors.redAccent,
+                  size: 30,
+                ),
+                tooltip: 'Cerrar sesión',
+                onPressed: () async {
+                  final confirmar = await showDialog<bool>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      title: const Text('Cerrar sesión'),
+                      content: const Text(
+                        '¿Deseas cerrar la sesión administrativa?',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(false),
+                          child: const Text('Cancelar'),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(true),
+                          child: const Text('Cerrar sesión'),
+                        ),
+                      ],
+                    ),
+                  );
+
+                  if (confirmar != true || !context.mounted) {
+                    return;
+                  }
+
+                  try {
+                    await FirebaseConexiones.auth.signOut();
+
+                    await FirebaseConexiones.auth.signInAnonymously();
+
+                    if (!context.mounted) return;
+
+                    Navigator.of(context).popUntil((route) => route.isFirst);
+                  } catch (_) {
+                    if (!context.mounted) return;
+
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('No fue posible completar la salida.'),
+                        backgroundColor: Colors.red,
+                      ),
+                    );
+                  }
+                },
+              ),
               IconButton(
                 icon: const Icon(Icons.groups, color: Colors.amber, size: 30),
                 tooltip: 'Gestionar mensajeros',
@@ -142,7 +199,7 @@ class PanelAdmin extends StatelessWidget {
             ],
           ),
           body: StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance
+            stream: FirebaseConexiones.firestore
                 .collection('solicitudes')
                 .orderBy('fechaCreacion', descending: true)
                 .snapshots(),

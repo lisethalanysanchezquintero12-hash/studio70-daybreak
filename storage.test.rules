@@ -1,0 +1,13 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Documentos privados gestionados exclusivamente
+    // mediante Firebase Admin y Cloud Functions.
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

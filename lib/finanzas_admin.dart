@@ -1,19 +1,20 @@
-﻿import 'package:flutter/material.dart';
+import 'firebase_conexiones.dart';
+
+import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
 import 'validador_financiero.dart';
 
 class FinanzasAdmin extends StatefulWidget {
   const FinanzasAdmin({super.key});
 
   @override
-  State<FinanzasAdmin> createState() =>
-      _FinanzasAdminState();
+  State<FinanzasAdmin> createState() => _FinanzasAdminState();
 }
 
 class _FinanzasAdminState extends State<FinanzasAdmin> {
-  static const String adminUid =
-      '0kNQGzNnWnSGykVKbHrvgGTA1KR2';
+  static const String adminUid = '0kNQGzNnWnSGykVKbHrvgGTA1KR2';
 
   final Color amarillo = const Color(0xFFFFC107);
 
@@ -22,10 +23,7 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
   String formatoPrecio(num valor) {
     final texto = valor.round().toString();
 
-    return '\$${texto.replaceAllMapped(
-      RegExp(r'\B(?=(\d{3})+(?!\d))'),
-      (match) => '.',
-    )}';
+    return '\$${texto.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => '.')}';
   }
 
   num numero(dynamic valor) {
@@ -33,30 +31,18 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
   }
 
   DateTime fechaColombia(DateTime fecha) {
-    return fecha.toUtc().subtract(
-      const Duration(hours: 5),
-    );
+    return fecha.toUtc().subtract(const Duration(hours: 5));
   }
 
   bool pertenecePeriodo(DateTime fecha) {
     final hoy = fechaColombia(DateTime.now());
     final fechaServicio = fechaColombia(fecha);
 
-    final inicioHoy = DateTime.utc(
-      hoy.year,
-      hoy.month,
-      hoy.day,
-    );
+    final inicioHoy = DateTime.utc(hoy.year, hoy.month, hoy.day);
 
-    final inicioSemana = inicioHoy.subtract(
-      Duration(days: hoy.weekday - 1),
-    );
+    final inicioSemana = inicioHoy.subtract(Duration(days: hoy.weekday - 1));
 
-    final inicioMes = DateTime.utc(
-      hoy.year,
-      hoy.month,
-      1,
-    );
+    final inicioMes = DateTime.utc(hoy.year, hoy.month, 1);
 
     if (fechaServicio.isAfter(hoy)) {
       return false;
@@ -77,12 +63,7 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
     }
   }
 
-  Widget tarjeta(
-    String titulo,
-    String valor,
-    IconData icono,
-    Color color,
-  ) {
+  Widget tarjeta(String titulo, String valor, IconData icono, Color color) {
     return Card(
       color: Colors.white,
       elevation: 1,
@@ -91,21 +72,14 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              icono,
-              color: color,
-              size: 30,
-            ),
+            Icon(icono, color: color, size: 30),
 
             const SizedBox(height: 12),
 
             Text(
               titulo,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 14,
-                color: Colors.black87,
-              ),
+              style: const TextStyle(fontSize: 14, color: Colors.black87),
             ),
 
             const SizedBox(height: 8),
@@ -127,69 +101,45 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
     );
   }
 
-  Widget filaEstado(
-    String titulo,
-    int cantidad,
-    Color color,
-  ) {
+  Widget filaEstado(String titulo, int cantidad, Color color) {
     return ListTile(
-      leading: Icon(
-        Icons.circle,
-        color: color,
-        size: 16,
-      ),
+      leading: Icon(Icons.circle, color: color, size: 16),
 
       title: Text(titulo),
 
       trailing: Text(
         cantidad.toString(),
-        style: const TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.bold,
-        ),
+        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
       ),
     );
   }
 
   Widget tituloSeccion(String titulo) {
     return Padding(
-      padding: const EdgeInsets.only(
-        top: 25,
-        bottom: 12,
-      ),
+      padding: const EdgeInsets.only(top: 25, bottom: 12),
       child: Text(
         titulo,
-        style: const TextStyle(
-          fontSize: 22,
-          fontWeight: FontWeight.bold,
-        ),
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
       ),
     );
   }
 
   Widget controlMensajeros() {
-    return StreamBuilder<
-        QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('mensajeros')
-          .snapshots(),
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseConexiones.firestore.collection('mensajeros').snapshots(),
 
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return const Card(
             child: Padding(
               padding: EdgeInsets.all(20),
-              child: Text(
-                'Error al consultar los mensajeros.',
-              ),
+              child: Text('Error al consultar los mensajeros.'),
             ),
           );
         }
 
         if (!snapshot.hasData) {
-          return const Center(
-            child: CircularProgressIndicator(),
-          );
+          return const Center(child: CircularProgressIndicator());
         }
 
         int disponibles = 0;
@@ -200,17 +150,14 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
         for (final documento in snapshot.data!.docs) {
           final datos = documento.data();
 
-          if (datos['activo'] != true ||
-              datos['rol'] != 'mensajero') {
+          if (datos['activo'] != true || datos['rol'] != 'mensajero') {
             inactivos++;
             continue;
           }
 
-          final servicioActual =
-              datos['servicioActualId'];
+          final servicioActual = datos['servicioActualId'];
 
-          if (servicioActual != null &&
-              servicioActual.toString().isNotEmpty) {
+          if (servicioActual != null && servicioActual.toString().isNotEmpty) {
             ocupados++;
           } else if (datos['disponible'] == true) {
             disponibles++;
@@ -223,35 +170,19 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
           color: Colors.white,
           child: Column(
             children: [
-              filaEstado(
-                'Disponibles',
-                disponibles,
-                Colors.green,
-              ),
+              filaEstado('Disponibles', disponibles, Colors.green),
 
               const Divider(height: 1),
 
-              filaEstado(
-                'Ocupados',
-                ocupados,
-                Colors.orange,
-              ),
+              filaEstado('Ocupados', ocupados, Colors.orange),
 
               const Divider(height: 1),
 
-              filaEstado(
-                'No disponibles',
-                desconectados,
-                Colors.grey,
-              ),
+              filaEstado('No disponibles', desconectados, Colors.grey),
 
               const Divider(height: 1),
 
-              filaEstado(
-                'Inactivos',
-                inactivos,
-                Colors.red,
-              ),
+              filaEstado('Inactivos', inactivos, Colors.red),
             ],
           ),
         );
@@ -262,27 +193,20 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
+      stream: FirebaseConexiones.auth.authStateChanges(),
 
       builder: (context, authSnapshot) {
-        if (authSnapshot.connectionState ==
-            ConnectionState.waiting) {
+        if (authSnapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
-            body: Center(
-              child: CircularProgressIndicator(),
-            ),
+            body: Center(child: CircularProgressIndicator()),
           );
         }
 
         if (authSnapshot.data?.uid != adminUid) {
           return Scaffold(
-            appBar: AppBar(
-              title: const Text('Acceso restringido'),
-            ),
+            appBar: AppBar(title: const Text('Acceso restringido')),
             body: const Center(
-              child: Text(
-                'No tienes permisos de administrador',
-              ),
+              child: Text('No tienes permisos de administrador'),
             ),
           );
         }
@@ -293,30 +217,23 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
           appBar: AppBar(
             backgroundColor: Colors.black,
             foregroundColor: Colors.white,
-            title: const Text(
-              'STUDIO 70 | FINANZAS',
-            ),
+            title: const Text('STUDIO 70 | FINANZAS'),
           ),
 
-          body: StreamBuilder<
-              QuerySnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance
+          body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: FirebaseConexiones.firestore
                 .collection('solicitudes')
                 .snapshots(),
 
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return const Center(
-                  child: Text(
-                    'Error al consultar las finanzas.',
-                  ),
+                  child: Text('Error al consultar las finanzas.'),
                 );
               }
 
               if (!snapshot.hasData) {
-                return const Center(
-                  child: CircularProgressIndicator(),
-                );
+                return const Center(child: CircularProgressIndicator());
               }
 
               num totalGenerado = 0;
@@ -337,8 +254,7 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
               for (final documento in documentos) {
                 final datos = documento.data();
 
-                final estado =
-                    datos['estado']?.toString() ?? '';
+                final estado = datos['estado']?.toString() ?? '';
 
                 switch (estado) {
                   case 'pendiente':
@@ -373,7 +289,8 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
 
                 final fecha = datos['fechaEntrega'];
 
-                if (fecha is! Timestamp || !ValidadorFinanciero.esServicioValido(datos)) {
+                if (fecha is! Timestamp ||
+                    !ValidadorFinanciero.esServicioValido(datos)) {
                   registrosIncompletos++;
                   continue;
                 }
@@ -384,17 +301,11 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
 
                 entregadosPeriodo++;
 
-                totalGenerado += numero(
-                  datos['precioTotal'],
-                );
+                totalGenerado += numero(datos['precioTotal']);
 
-                comisionEmpresa += numero(
-                  datos['comisionEmpresa'],
-                );
+                comisionEmpresa += numero(datos['comisionEmpresa']);
 
-                gananciasMensajeros += numero(
-                  datos['gananciaMensajero'],
-                );
+                gananciasMensajeros += numero(datos['gananciaMensajero']);
               }
 
               return Center(
@@ -402,13 +313,10 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
                   padding: const EdgeInsets.all(20),
 
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: 950,
-                    ),
+                    constraints: const BoxConstraints(maxWidth: 950),
 
                     child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.stretch,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
 
                       children: [
                         CircleAvatar(
@@ -471,9 +379,7 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
                           ],
                         ),
 
-                        tituloSeccion(
-                          'Resumen financiero',
-                        ),
+                        tituloSeccion('Resumen financiero'),
 
                         GridView.extent(
                           maxCrossAxisExtent: 450,
@@ -481,8 +387,7 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
                           crossAxisSpacing: 10,
                           mainAxisSpacing: 10,
                           shrinkWrap: true,
-                          physics:
-                              const NeverScrollableScrollPhysics(),
+                          physics: const NeverScrollableScrollPhysics(),
 
                           children: [
                             tarjeta(
@@ -501,9 +406,7 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
 
                             tarjeta(
                               'Ganancias mensajeros',
-                              formatoPrecio(
-                                gananciasMensajeros,
-                              ),
+                              formatoPrecio(gananciasMensajeros),
                               Icons.delivery_dining,
                               Colors.blue,
                             ),
@@ -547,9 +450,7 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
                             ),
                           ),
 
-                        tituloSeccion(
-                          'Control de operaciones',
-                        ),
+                        tituloSeccion('Control de operaciones'),
 
                         Card(
                           color: Colors.white,
@@ -572,11 +473,7 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
 
                               const Divider(height: 1),
 
-                              filaEstado(
-                                'Asignados',
-                                asignados,
-                                Colors.blue,
-                              ),
+                              filaEstado('Asignados', asignados, Colors.blue),
 
                               const Divider(height: 1),
 
@@ -588,11 +485,7 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
 
                               const Divider(height: 1),
 
-                              filaEstado(
-                                'En camino',
-                                enCamino,
-                                Colors.indigo,
-                              ),
+                              filaEstado('En camino', enCamino, Colors.indigo),
 
                               const Divider(height: 1),
 
@@ -604,18 +497,12 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
 
                               const Divider(height: 1),
 
-                              filaEstado(
-                                'Cancelados',
-                                cancelados,
-                                Colors.red,
-                              ),
+                              filaEstado('Cancelados', cancelados, Colors.red),
                             ],
                           ),
                         ),
 
-                        tituloSeccion(
-                          'Control de mensajeros',
-                        ),
+                        tituloSeccion('Control de mensajeros'),
 
                         controlMensajeros(),
 
@@ -632,13 +519,9 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
                             Navigator.of(context).pop();
                           },
 
-                          icon: const Icon(
-                            Icons.arrow_back,
-                          ),
+                          icon: const Icon(Icons.arrow_back),
 
-                          label: const Text(
-                            'Volver al panel administrativo',
-                          ),
+                          label: const Text('Volver al panel administrativo'),
                         ),
 
                         const SizedBox(height: 20),

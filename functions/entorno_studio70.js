@@ -1,0 +1,111 @@
+"use strict";
+
+const {HttpsError} = require("firebase-functions/v2/https");
+
+const ENTORNOS = Object.freeze({
+  LOCAL: "local",
+  PRODUCCION: "produccion",
+});
+
+const CONFIGURACION = Object.freeze({
+  proyectoLocal: "demo-studio70-restauracion",
+  proyectoProduccion: "studio-70-d91e3",
+  proyectoFcmPruebas: "studio-70-fcm-pruebas",
+  firestoreLocal: "127.0.0.1:8281",
+  authLocal: "127.0.0.1:9199",
+  storageLocal: "127.0.0.1:9198",
+  storageLocalHttp: "http://127.0.0.1:9198",
+  bucketLocal: "demo-studio70-restauracion.appspot.com",
+  bucketProduccion: "studio-70-d91e3.firebasestorage.app",
+});
+
+/**
+ * Rechaza operaciones en entornos no autorizados.
+ */
+function rechazarEntorno() {
+  throw new HttpsError(
+      "failed-precondition",
+      "Entorno operativo no autorizado.",
+  );
+}
+
+/**
+ * Identifica el entorno operativo sin habilitarlo.
+ * @param {Object} db Instancia Firestore.
+ * @return {string} Entorno identificado.
+ */
+function identificarEntorno(db) {
+  if (!db) {
+    rechazarEntorno();
+  }
+
+  if (db.projectId === CONFIGURACION.proyectoLocal) {
+    return ENTORNOS.LOCAL;
+  }
+
+  if (db.projectId === CONFIGURACION.proyectoProduccion) {
+    return ENTORNOS.PRODUCCION;
+  }
+
+  rechazarEntorno();
+}
+
+/**
+ * Autoriza exclusivamente Firestore local.
+ * @param {Object} db Instancia Firestore.
+ * @return {string} Entorno autorizado.
+ */
+function verificarFirestoreLocal(db) {
+  const entorno = identificarEntorno(db);
+
+  if (entorno !== ENTORNOS.LOCAL ||
+      process.env.FIRESTORE_EMULATOR_HOST !==
+        CONFIGURACION.firestoreLocal) {
+    rechazarEntorno();
+  }
+
+  return entorno;
+}
+
+/**
+ * Autoriza exclusivamente Cloud Functions locales.
+ * @param {Object} db Instancia Firestore.
+ * @return {string} Entorno autorizado.
+ */
+function verificarFuncionesLocales(db) {
+  const entorno = verificarFirestoreLocal(db);
+
+  if (process.env.FUNCTIONS_EMULATOR !== "true") {
+    rechazarEntorno();
+  }
+
+  return entorno;
+}
+
+/**
+ * Autoriza exclusivamente el bucket documental local.
+ * @param {Object} app Aplicacion Firebase Admin.
+ * @return {string} Bucket autorizado.
+ */
+function verificarStorageLocal(app) {
+  if (!app ||
+      !app.options ||
+      app.options.projectId !== CONFIGURACION.proyectoLocal ||
+      process.env.STORAGE_EMULATOR_HOST !==
+        CONFIGURACION.storageLocalHttp ||
+      process.env.FIREBASE_STORAGE_EMULATOR_HOST !==
+        CONFIGURACION.storageLocal) {
+    rechazarEntorno();
+  }
+
+  return CONFIGURACION.bucketLocal;
+}
+
+module.exports = {
+  ENTORNOS,
+  CONFIGURACION,
+  identificarEntorno,
+  verificarFirestoreLocal,
+  verificarFuncionesLocales,
+  verificarStorageLocal,
+};

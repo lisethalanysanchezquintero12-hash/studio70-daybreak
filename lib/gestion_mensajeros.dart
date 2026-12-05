@@ -1,3 +1,7 @@
+import 'firebase_conexiones.dart';
+import 'documentacion_admin.dart';
+import 'formulario_datos_privados.dart';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -6,10 +10,12 @@ import 'package:cloud_functions/cloud_functions.dart';
 class GestionMensajeros extends StatelessWidget {
   const GestionMensajeros({super.key});
 
-  static const String adminUid =
-      '0kNQGzNnWnSGykVKbHrvgGTA1KR2';
+  static const String adminUid = '0kNQGzNnWnSGykVKbHrvgGTA1KR2';
 
   static const Color amarillo = Color(0xFFFFC107);
+
+  static bool _documentacionAbierta = false;
+  static bool _datosPrivadosAbiertos = false;
 
   String estadoMensajero(Map<String, dynamic> datos) {
     if (datos['activo'] != true) {
@@ -41,11 +47,7 @@ class GestionMensajeros extends StatelessWidget {
     }
   }
 
-  Widget dato(
-    IconData icono,
-    String titulo,
-    String valor,
-  ) {
+  Widget dato(IconData icono, String titulo, String valor) {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(icono),
@@ -84,19 +86,14 @@ class GestionMensajeros extends StatelessWidget {
                 const SizedBox(width: 15),
                 Expanded(
                   child: Text(
-                    datos['nombre']?.toString() ??
-                        'Sin nombre',
+                    datos['nombre']?.toString() ?? 'Sin nombre',
                     style: const TextStyle(
                       fontSize: 21,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
-                Icon(
-                  Icons.circle,
-                  color: color,
-                  size: 15,
-                ),
+                Icon(Icons.circle, color: color, size: 15),
               ],
             ),
 
@@ -116,15 +113,13 @@ class GestionMensajeros extends StatelessWidget {
             dato(
               Icons.email_outlined,
               'Correo electrónico',
-              datos['correo']?.toString() ??
-                  'Sin correo',
+              datos['correo']?.toString() ?? 'Sin correo',
             ),
 
             dato(
               Icons.phone,
               'Teléfono',
-              datos['telefono']?.toString() ??
-                  'Sin teléfono',
+              datos['telefono']?.toString() ?? 'Sin teléfono',
             ),
 
             dato(
@@ -138,8 +133,7 @@ class GestionMensajeros extends StatelessWidget {
             dato(
               Icons.inventory_2_outlined,
               'Servicio actual',
-              datos['servicioActualId']?.toString() ??
-                  'Sin servicio activo',
+              datos['servicioActualId']?.toString() ?? 'Sin servicio activo',
             ),
 
             const Divider(),
@@ -151,21 +145,27 @@ class GestionMensajeros extends StatelessWidget {
                   backgroundColor: amarillo,
                   foregroundColor: Colors.black,
                 ),
-                onPressed: estado == 'Ocupado' ? null : () async {
-                  final editado = await showDialog<bool>(
-                    context: context,
-                    barrierDismissible: false,
-                    builder: (_) => _EditarMensajero(
-                      mensajeroId: documento.id,
-                      datos: datos,
-                    ),
-                  );
-                  if (editado == true && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Mensajero actualizado correctamente.')),
-                    );
-                  }
-                },
+                onPressed: estado == 'Ocupado'
+                    ? null
+                    : () async {
+                        final editado = await showDialog<bool>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => _EditarMensajero(
+                            mensajeroId: documento.id,
+                            datos: datos,
+                          ),
+                        );
+                        if (editado == true && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Mensajero actualizado correctamente.',
+                              ),
+                            ),
+                          );
+                        }
+                      },
                 icon: const Icon(Icons.edit),
                 label: const Text('Editar mensajero'),
               ),
@@ -176,38 +176,157 @@ class GestionMensajeros extends StatelessWidget {
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: datos['activo'] == true
-                      ? Colors.red.shade700 : Colors.green.shade700,
+                      ? Colors.red.shade700
+                      : Colors.green.shade700,
                   foregroundColor: Colors.white,
                 ),
-                onPressed: estado == 'Ocupado' ? null : () async {
-                  final cambiado = await showDialog<bool>(
-                    context: context,
-                    barrierDismissible: false,
-                    builder: (_) => _CambiarEstadoMensajero(
-                      mensajeroId: documento.id,
-                      nombre: datos['nombre']?.toString() ?? 'Mensajero',
-                      activo: datos['activo'] != true,
-                    ),
-                  );
-                  if (cambiado == true && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Estado actualizado correctamente.')),
-                    );
-                  }
-                },
-                icon: Icon(datos['activo'] == true ? Icons.block : Icons.check_circle),
-                label: Text(datos['activo'] == true ? 'Suspender cuenta' : 'Reactivar cuenta'),
+                onPressed: estado == 'Ocupado'
+                    ? null
+                    : () async {
+                        final cambiado = await showDialog<bool>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => _CambiarEstadoMensajero(
+                            mensajeroId: documento.id,
+                            nombre: datos['nombre']?.toString() ?? 'Mensajero',
+                            activo: datos['activo'] != true,
+                          ),
+                        );
+                        if (cambiado == true && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Estado actualizado correctamente.',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                icon: Icon(
+                  datos['activo'] == true ? Icons.block : Icons.check_circle,
+                ),
+                label: Text(
+                  datos['activo'] == true
+                      ? 'Suspender cuenta'
+                      : 'Reactivar cuenta',
+                ),
               ),
             ),
+            if (const bool.fromEnvironment('USE_EMULATORS') &&
+                FirebaseConexiones.app.options.projectId ==
+                    'demo-studio70-restauracion') ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: amarillo,
+                    foregroundColor: Colors.black,
+                  ),
+                  onPressed: () async {
+                    if (_documentacionAbierta) return;
+
+                    final usuario = FirebaseConexiones.auth.currentUser;
+
+                    if (usuario == null ||
+                        usuario.isAnonymous ||
+                        usuario.uid != adminUid ||
+                        !context.mounted) {
+                      return;
+                    }
+
+                    _documentacionAbierta = true;
+
+                    try {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => DocumentacionAdmin(
+                            mensajeroId: documento.id,
+                            nombre: datos['nombre']?.toString() ?? 'Mensajero',
+                          ),
+                        ),
+                      );
+                    } finally {
+                      _documentacionAbierta = false;
+                    }
+                  },
+                  icon: const Icon(Icons.folder_shared),
+                  label: const Text('Documentación'),
+                ),
+              ),
+            ],
+
+            if (const bool.fromEnvironment('USE_EMULATORS') &&
+                FirebaseConexiones.app.options.projectId ==
+                    'demo-studio70-restauracion') ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: amarillo,
+                    foregroundColor: Colors.black,
+                  ),
+                  onPressed: () async {
+                    if (_datosPrivadosAbiertos || _documentacionAbierta) {
+                      return;
+                    }
+
+                    final usuario = FirebaseConexiones.auth.currentUser;
+
+                    if (usuario == null ||
+                        usuario.isAnonymous ||
+                        usuario.uid != adminUid ||
+                        !context.mounted) {
+                      return;
+                    }
+
+                    _datosPrivadosAbiertos = true;
+
+                    try {
+                      final guardado = await showDialog<bool>(
+                        context: context,
+                        barrierDismissible: false,
+                        builder: (_) => FormularioDatosPrivados(
+                          mensajeroId: documento.id,
+                          nombre: datos['nombre']?.toString() ?? 'Mensajero',
+                        ),
+                      );
+
+                      final actual = FirebaseConexiones.auth.currentUser;
+
+                      if (guardado == true &&
+                          context.mounted &&
+                          actual != null &&
+                          !actual.isAnonymous &&
+                          actual.uid == adminUid) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Datos privados guardados correctamente.',
+                            ),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                      }
+                    } finally {
+                      _datosPrivadosAbiertos = false;
+                    }
+                  },
+                  icon: const Icon(Icons.badge_outlined),
+                  label: const Text('Datos personales y vehiculares'),
+                ),
+              ),
+            ],
+
             if (estado == 'Ocupado')
-              const Text('Finaliza el servicio activo antes de suspender la cuenta.'),
+              const Text(
+                'Finaliza el servicio activo antes de suspender la cuenta.',
+              ),
             const SizedBox(height: 12),
             Text(
               'ID: ${documento.id}',
-              style: const TextStyle(
-                color: Colors.grey,
-                fontSize: 12,
-              ),
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),
           ],
         ),
@@ -215,11 +334,7 @@ class GestionMensajeros extends StatelessWidget {
     );
   }
 
-  Widget indicador(
-    String titulo,
-    int cantidad,
-    Color color,
-  ) {
+  Widget indicador(String titulo, int cantidad, Color color) {
     return Card(
       color: Colors.white,
       child: Padding(
@@ -236,10 +351,7 @@ class GestionMensajeros extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 5),
-            Text(
-              titulo,
-              textAlign: TextAlign.center,
-            ),
+            Text(titulo, textAlign: TextAlign.center),
           ],
         ),
       ),
@@ -249,26 +361,19 @@ class GestionMensajeros extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
+      stream: FirebaseConexiones.auth.authStateChanges(),
       builder: (context, authSnapshot) {
-        if (authSnapshot.connectionState ==
-            ConnectionState.waiting) {
+        if (authSnapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
-            body: Center(
-              child: CircularProgressIndicator(),
-            ),
+            body: Center(child: CircularProgressIndicator()),
           );
         }
 
         if (authSnapshot.data?.uid != adminUid) {
           return Scaffold(
-            appBar: AppBar(
-              title: const Text('Acceso restringido'),
-            ),
+            appBar: AppBar(title: const Text('Acceso restringido')),
             body: const Center(
-              child: Text(
-                'No tienes permisos de administrador.',
-              ),
+              child: Text('No tienes permisos de administrador.'),
             ),
           );
         }
@@ -279,35 +384,26 @@ class GestionMensajeros extends StatelessWidget {
           appBar: AppBar(
             backgroundColor: Colors.black,
             foregroundColor: Colors.white,
-            title: const Text(
-              'STUDIO 70 | MENSAJEROS',
-            ),
+            title: const Text('STUDIO 70 | MENSAJEROS'),
           ),
 
-          body: StreamBuilder<
-              QuerySnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance
+          body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: FirebaseConexiones.firestore
                 .collection('mensajeros')
                 .snapshots(),
 
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return const Center(
-                  child: Text(
-                    'No fue posible consultar los mensajeros.',
-                  ),
+                  child: Text('No fue posible consultar los mensajeros.'),
                 );
               }
 
-              if (snapshot.connectionState ==
-                  ConnectionState.waiting) {
-                return const Center(
-                  child: CircularProgressIndicator(),
-                );
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
               }
 
-              final mensajeros =
-                  snapshot.data?.docs ?? [];
+              final mensajeros = snapshot.data?.docs ?? [];
 
               int disponibles = 0;
               int ocupados = 0;
@@ -315,8 +411,7 @@ class GestionMensajeros extends StatelessWidget {
               int noDisponibles = 0;
 
               for (final documento in mensajeros) {
-                final estado =
-                    estadoMensajero(documento.data());
+                final estado = estadoMensajero(documento.data());
 
                 switch (estado) {
                   case 'Disponible':
@@ -341,13 +436,10 @@ class GestionMensajeros extends StatelessWidget {
                   padding: const EdgeInsets.all(20),
 
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: 900,
-                    ),
+                    constraints: const BoxConstraints(maxWidth: 900),
 
                     child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.stretch,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
 
                       children: [
                         const CircleAvatar(
@@ -386,19 +478,22 @@ class GestionMensajeros extends StatelessWidget {
                             foregroundColor: Colors.black,
                             padding: const EdgeInsets.all(18),
                           ),
-                          onPressed: () => showDialog<bool>(
-                            context: context,
-                            barrierDismissible: false,
-                            builder: (_) => const _RegistroMensajero(),
-                          ).then((creado) {
-                            if (creado == true && context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Mensajero registrado correctamente.'),
-                                ),
-                              );
-                            }
-                          }),
+                          onPressed: () =>
+                              showDialog<bool>(
+                                context: context,
+                                barrierDismissible: false,
+                                builder: (_) => const _RegistroMensajero(),
+                              ).then((creado) {
+                                if (creado == true && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Mensajero registrado correctamente.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              }),
                           icon: const Icon(Icons.person_add),
                           label: const Text('Registrar mensajero'),
                         ),
@@ -523,14 +618,14 @@ class _RegistroMensajeroState extends State<_RegistroMensajero> {
       _error = null;
     });
     try {
-      final resultado = await FirebaseFunctions.instanceFor(
-        region: 'us-central1',
-      ).httpsCallable('crearMensajero').call({
-        'nombre': _nombre.text.trim(),
-        'correo': _correo.text.trim(),
-        'telefono': _telefono.text.trim(),
-        'password': _password.text,
-      });
+      final resultado = await FirebaseConexiones.funciones
+          .httpsCallable('crearMensajero')
+          .call({
+            'nombre': _nombre.text.trim(),
+            'correo': _correo.text.trim(),
+            'telefono': _telefono.text.trim(),
+            'password': _password.text,
+          });
       if (!mounted) return;
       final datos = resultado.data;
       if (datos is! Map || datos['exitoso'] != true) {
@@ -570,25 +665,40 @@ class _RegistroMensajeroState extends State<_RegistroMensajero> {
                   TextFormField(
                     controller: _nombre,
                     enabled: !_guardando,
-                    decoration: const InputDecoration(labelText: 'Nombre completo'),
-                    validator: (v) => v == null || v.trim().length < 3 || v.trim().length > 100
-                        ? 'Ingresa entre 3 y 100 caracteres' : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Nombre completo',
+                    ),
+                    validator: (v) =>
+                        v == null ||
+                            v.trim().length < 3 ||
+                            v.trim().length > 100
+                        ? 'Ingresa entre 3 y 100 caracteres'
+                        : null,
                   ),
                   TextFormField(
                     controller: _correo,
                     enabled: !_guardando,
                     keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(labelText: 'Correo electrónico'),
-                    validator: (v) => !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v?.trim() ?? '')
-                        ? 'Ingresa un correo válido' : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Correo electrónico',
+                    ),
+                    validator: (v) =>
+                        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                            .hasMatch(v?.trim() ?? '')
+                        ? 'Ingresa un correo válido'
+                        : null,
                   ),
                   TextFormField(
                     controller: _telefono,
                     enabled: !_guardando,
                     keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Teléfono (10 dígitos)'),
-                    validator: (v) => !RegExp(r'^\d{10}$').hasMatch(v?.trim() ?? '')
-                        ? 'Ingresa 10 dígitos' : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Teléfono (10 dígitos)',
+                    ),
+                    validator: (v) =>
+                        !RegExp(r'^\d{10}$').hasMatch(v?.trim() ?? '')
+                        ? 'Ingresa 10 dígitos'
+                        : null,
                   ),
                   TextFormField(
                     controller: _password,
@@ -599,12 +709,18 @@ class _RegistroMensajeroState extends State<_RegistroMensajero> {
                     decoration: InputDecoration(
                       labelText: 'Contraseña de acceso',
                       suffixIcon: IconButton(
-                        onPressed: _guardando ? null : () => setState(() => _ocultar = !_ocultar),
-                        icon: Icon(_ocultar ? Icons.visibility : Icons.visibility_off),
+                        onPressed: _guardando
+                            ? null
+                            : () => setState(() => _ocultar = !_ocultar),
+                        icon: Icon(
+                          _ocultar ? Icons.visibility : Icons.visibility_off,
+                        ),
                       ),
                     ),
-                    validator: (v) => v == null || v.length < 8 || v.length > 128
-                        ? 'Usa entre 8 y 128 caracteres' : null,
+                    validator: (v) =>
+                        v == null || v.length < 8 || v.length > 128
+                        ? 'Usa entre 8 y 128 caracteres'
+                        : null,
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 16),
@@ -634,7 +750,6 @@ class _RegistroMensajeroState extends State<_RegistroMensajero> {
   }
 }
 
-
 class _CambiarEstadoMensajero extends StatefulWidget {
   final String mensajeroId;
   final String nombre;
@@ -647,7 +762,8 @@ class _CambiarEstadoMensajero extends StatefulWidget {
   });
 
   @override
-  State<_CambiarEstadoMensajero> createState() => _CambiarEstadoMensajeroState();
+  State<_CambiarEstadoMensajero> createState() =>
+      _CambiarEstadoMensajeroState();
 }
 
 class _CambiarEstadoMensajeroState extends State<_CambiarEstadoMensajero> {
@@ -656,13 +772,14 @@ class _CambiarEstadoMensajeroState extends State<_CambiarEstadoMensajero> {
 
   Future<void> _confirmar() async {
     if (_guardando) return;
-    setState(() { _guardando = true; _error = null; });
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
     try {
-      final resultado = await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('cambiarEstadoMensajero').call({
-        'mensajeroId': widget.mensajeroId,
-        'activo': widget.activo,
-      });
+      final resultado = await FirebaseConexiones.funciones
+          .httpsCallable('cambiarEstadoMensajero')
+          .call({'mensajeroId': widget.mensajeroId, 'activo': widget.activo});
       if (!mounted) return;
       final datos = resultado.data;
       if (datos is! Map || datos['exitoso'] != true) {
@@ -672,10 +789,16 @@ class _CambiarEstadoMensajeroState extends State<_CambiarEstadoMensajero> {
       Navigator.of(context).pop(true);
     } on FirebaseFunctionsException catch (e) {
       if (!mounted) return;
-      setState(() { _guardando = false; _error = e.message ?? 'No fue posible actualizar la cuenta.'; });
+      setState(() {
+        _guardando = false;
+        _error = e.message ?? 'No fue posible actualizar la cuenta.';
+      });
     } catch (_) {
       if (!mounted) return;
-      setState(() { _guardando = false; _error = 'No se pudo confirmar el cambio. Revisa el estado antes de reintentar.'; });
+      setState(() {
+        _guardando = false;
+        _error = 'No se pudo confirmar el cambio. Revisa el estado antes de reintentar.';
+      });
     }
   }
 
@@ -689,11 +812,15 @@ class _CambiarEstadoMensajeroState extends State<_CambiarEstadoMensajero> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('¿Deseas ${accion.toLowerCase()} la cuenta de ${widget.nombre}?'),
+            Text(
+              '¿Deseas ${accion.toLowerCase()} la cuenta de ${widget.nombre}?',
+            ),
             const SizedBox(height: 12),
-            Text(widget.activo
-                ? 'El mensajero deberá activar su disponibilidad para recibir servicios.'
-                : 'El mensajero no podrá recibir nuevos servicios.'),
+            Text(
+              widget.activo
+                  ? 'El mensajero deberá activar su disponibilidad para recibir servicios.'
+                  : 'El mensajero no podrá recibir nuevos servicios.',
+            ),
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(_error!, style: const TextStyle(color: Colors.red)),
@@ -708,7 +835,9 @@ class _CambiarEstadoMensajeroState extends State<_CambiarEstadoMensajero> {
           ElevatedButton(
             onPressed: _guardando ? null : _confirmar,
             style: ElevatedButton.styleFrom(
-              backgroundColor: widget.activo ? Colors.green.shade700 : Colors.red.shade700,
+              backgroundColor: widget.activo
+                  ? Colors.green.shade700
+                  : Colors.red.shade700,
               foregroundColor: Colors.white,
             ),
             child: Text(_guardando ? 'Procesando...' : accion),
@@ -762,15 +891,15 @@ class _EditarMensajeroState extends State<_EditarMensajero> {
       _error = null;
     });
     try {
-      final resultado = await FirebaseFunctions.instanceFor(
-        region: 'us-central1',
-      ).httpsCallable('editarMensajero').call({
-        'mensajeroId': widget.mensajeroId,
-        'nombre': _nombre.text.trim(),
-        'correo': _correo.text.trim(),
-        'telefono': _telefono.text.trim(),
-        'password': _password.text,
-      });
+      final resultado = await FirebaseConexiones.funciones
+          .httpsCallable('editarMensajero')
+          .call({
+            'mensajeroId': widget.mensajeroId,
+            'nombre': _nombre.text.trim(),
+            'correo': _correo.text.trim(),
+            'telefono': _telefono.text.trim(),
+            'password': _password.text,
+          });
       if (!mounted) return;
       final datos = resultado.data;
       if (datos is! Map || datos['exitoso'] != true) {
@@ -810,25 +939,41 @@ class _EditarMensajeroState extends State<_EditarMensajero> {
                   TextFormField(
                     controller: _nombre,
                     enabled: !_guardando,
-                    decoration: const InputDecoration(labelText: 'Nombre completo'),
-                    validator: (v) => v == null || v.trim().length < 3 || v.trim().length > 100
-                        ? 'Ingresa entre 3 y 100 caracteres' : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Nombre completo',
+                    ),
+                    validator: (v) =>
+                        v == null ||
+                            v.trim().length < 3 ||
+                            v.trim().length > 100
+                        ? 'Ingresa entre 3 y 100 caracteres'
+                        : null,
                   ),
                   TextFormField(
                     controller: _correo,
                     enabled: !_guardando,
                     keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(labelText: 'Correo electrónico'),
-                    validator: (v) => (v?.trim().length ?? 0) > 254 || !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v?.trim() ?? '')
-                        ? 'Ingresa un correo válido' : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Correo electrónico',
+                    ),
+                    validator: (v) =>
+                        (v?.trim().length ?? 0) > 254 ||
+                            !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                                .hasMatch(v?.trim() ?? '')
+                        ? 'Ingresa un correo válido'
+                        : null,
                   ),
                   TextFormField(
                     controller: _telefono,
                     enabled: !_guardando,
                     keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Teléfono (10 dígitos)'),
-                    validator: (v) => !RegExp(r'^\d{10}$').hasMatch(v?.trim() ?? '')
-                        ? 'Ingresa 10 dígitos' : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Teléfono (10 dígitos)',
+                    ),
+                    validator: (v) =>
+                        !RegExp(r'^\d{10}$').hasMatch(v?.trim() ?? '')
+                        ? 'Ingresa 10 dígitos'
+                        : null,
                   ),
                   TextFormField(
                     controller: _password,
@@ -840,12 +985,20 @@ class _EditarMensajeroState extends State<_EditarMensajero> {
                       labelText: 'Nueva contraseña (opcional)',
                       helperText: 'Déjala vacía para conservar la actual.',
                       suffixIcon: IconButton(
-                        onPressed: _guardando ? null : () => setState(() => _ocultar = !_ocultar),
-                        icon: Icon(_ocultar ? Icons.visibility : Icons.visibility_off),
+                        onPressed: _guardando
+                            ? null
+                            : () => setState(() => _ocultar = !_ocultar),
+                        icon: Icon(
+                          _ocultar ? Icons.visibility : Icons.visibility_off,
+                        ),
                       ),
                     ),
-                    validator: (v) => v != null && v.isNotEmpty && (v.length < 8 || v.length > 128)
-                        ? 'Usa entre 8 y 128 caracteres' : null,
+                    validator: (v) =>
+                        v != null &&
+                            v.isNotEmpty &&
+                            (v.length < 8 || v.length > 128)
+                        ? 'Usa entre 8 y 128 caracteres'
+                        : null,
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 16),
@@ -874,5 +1027,3 @@ class _EditarMensajeroState extends State<_EditarMensajero> {
     );
   }
 }
-
-

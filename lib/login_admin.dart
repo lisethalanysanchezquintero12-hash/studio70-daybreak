@@ -1,5 +1,6 @@
+import 'firebase_conexiones.dart';
+
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 
 import 'panel_admin.dart';
 
@@ -37,14 +38,15 @@ class _LoginAdminState extends State<LoginAdmin> {
     });
 
     try {
-      final resultado = await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _correoController.text.trim(),
-        password: _contrasenaController.text,
-      );
+      final resultado = await FirebaseConexiones.auth
+          .signInWithEmailAndPassword(
+            email: _correoController.text.trim(),
+            password: _contrasenaController.text,
+          );
 
       if (resultado.user?.uid != adminUid) {
-        await FirebaseAuth.instance.signOut();
-        await FirebaseAuth.instance.signInAnonymously();
+        await FirebaseConexiones.auth.signOut();
+        await FirebaseConexiones.auth.signInAnonymously();
 
         if (!mounted) return;
 

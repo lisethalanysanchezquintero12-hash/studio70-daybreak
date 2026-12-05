@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "542546492068",
+    "project_id": "studio-70-fcm-pruebas",
+    "storage_bucket": "studio-70-fcm-pruebas.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:542546492068:android:7b4222df28f3ddfb6f4431",
+        "android_client_info": {
+          "package_name": "com.example.studio70_prueba"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBDSfwuhLu9CzNsC31MzBKAAhFxEYs86Xs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

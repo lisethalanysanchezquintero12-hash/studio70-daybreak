@@ -1,5 +1,29 @@
+const {fidValido, tokenSimuladoValido} = require("./identificadores_fcm");
 const {setGlobalOptions} = require("firebase-functions/v2");
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
+
+const {
+  verificarFuncionesLocales,
+} = require("./entorno_studio70");
+
+/**
+ * Comprueba el entorno local sin lanzar errores.
+ * @param {Object} firestore Instancia Firestore.
+ * @return {boolean} Entorno autorizado.
+ */
+function entornoLocalAutorizado(firestore) {
+  try {
+    verificarFuncionesLocales(firestore);
+    return true;
+  } catch (error) {
+    if (error instanceof HttpsError &&
+        error.code === "failed-precondition") {
+      return false;
+    }
+
+    throw error;
+  }
+}
 const {defineSecret} = require("firebase-functions/params");
 const {initializeApp} = require("firebase-admin/app");
 const {getAuth} = require("firebase-admin/auth");
@@ -9,6 +33,8 @@ const {
   Timestamp,
 } = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
+const {onDocumentCreated} = require("firebase-functions/v2/firestore");
+const {seleccionarDestinatarios} = require("./notificaciones");
 
 initializeApp();
 
@@ -21,11 +47,14 @@ setGlobalOptions({
 
 const googleRoutesKey = defineSecret("GOOGLE_ROUTES_API_KEY");
 const googlePlacesKey = defineSecret("GOOGLE_PLACES_API_KEY");
+const cedulaHmacKey = defineSecret("CEDULA_HMAC_KEY");
 
 // TARIFAS STUDIO 70
 const TARIFA_MINIMA = 6000;
 const PRECIO_KILOMETRO = 1200;
 const COMISION_EMPRESA = 0.10;
+// VIGENCIA DE LA CONEXION GPS DEL MENSAJERO
+const GPS_VIGENCIA_SEGUNDOS = 90;
 // VIGENCIA DE LA COTIZACION
 const VIGENCIA_COTIZACION_MINUTOS = 15;
 
@@ -41,10 +70,10 @@ const LIMITE_DIA_GLOBAL = 100;
  */
 function coordenadasValidas(punto) {
   return punto &&
-        Number.isFinite(punto.latitud) &&
-        Number.isFinite(punto.longitud) &&
-        Math.abs(punto.latitud) <= 90 &&
-        Math.abs(punto.longitud) <= 180;
+    Number.isFinite(punto.latitud) &&
+    Number.isFinite(punto.longitud) &&
+    Math.abs(punto.latitud) <= 90 &&
+    Math.abs(punto.longitud) <= 180;
 }
 
 /**
@@ -54,20 +83,21 @@ function coordenadasValidas(punto) {
  */
 function dentroDeCobertura(punto) {
   return punto.latitud >= 6.00 &&
-        punto.latitud <= 6.50 &&
-        punto.longitud >= -75.75 &&
-        punto.longitud <= -75.35;
+    punto.latitud <= 6.50 &&
+    punto.longitud >= -75.75 &&
+    punto.longitud <= -75.35;
 }
 
 /**
  * Consulta una ubicacion oficial en Google Places.
  * @param {string} placeId Identificador del lugar.
+ * @param {?string} sessionToken Token de sesion de busqueda.
  * @return {Promise<Object>} Ubicacion verificada.
  */
-async function verificarUbicacion(placeId) {
+async function verificarUbicacion(placeId, sessionToken = null) {
   if (typeof placeId !== "string" ||
-        placeId.trim().length === 0 ||
-        placeId.length > 300) {
+    placeId.trim().length === 0 ||
+    placeId.length > 300) {
     throw new HttpsError(
         "invalid-argument",
         "La direccion seleccionada no es valida.",
@@ -75,15 +105,18 @@ async function verificarUbicacion(placeId) {
   }
 
   const url = "https://places.googleapis.com/v1/places/" +
-        encodeURIComponent(placeId.trim()) +
-        "?languageCode=es&regionCode=CO";
+    encodeURIComponent(placeId.trim()) +
+    "?languageCode=es&regionCode=CO" +
+    (sessionToken ?
+      "&sessionToken=" + encodeURIComponent(sessionToken) :
+      "");
 
   const respuesta = await fetch(url, {
     method: "GET",
     headers: {
       "X-Goog-Api-Key": googlePlacesKey.value(),
       "X-Goog-FieldMask":
-                "id,formattedAddress,location,addressComponents",
+        "id,formattedAddress,location,addressComponents",
     },
     signal: AbortSignal.timeout(10000),
   });
@@ -109,7 +142,7 @@ async function verificarUbicacion(placeId) {
   };
 
   if (!coordenadasValidas(ubicacion) ||
-        !ubicacion.direccion) {
+    !ubicacion.direccion) {
     throw new HttpsError(
         "invalid-argument",
         "No se encontro una ubicacion valida.",
@@ -127,24 +160,24 @@ async function verificarUbicacion(placeId) {
 
   const obtenerComponente = (tipo) => {
     const componente = componentes.find(
-        (item) => item.types.includes(tipo),
+        (item) => Array.isArray(item?.types) && item.types.includes(tipo),
     );
 
     return componente?.longText || "";
   };
 
   ubicacion.municipio =
-        obtenerComponente("locality") ||
-        obtenerComponente("administrative_area_level_2");
+    obtenerComponente("locality") ||
+    obtenerComponente("administrative_area_level_2");
 
   ubicacion.barrio =
-        obtenerComponente("neighborhood") ||
-        obtenerComponente("sublocality_level_1") ||
-        obtenerComponente("sublocality") ||
-        "Barrio no identificado";
+    obtenerComponente("neighborhood") ||
+    obtenerComponente("sublocality_level_1") ||
+    obtenerComponente("sublocality") ||
+    "Barrio no identificado";
 
   ubicacion.departamento =
-        obtenerComponente("administrative_area_level_1");
+    obtenerComponente("administrative_area_level_1");
 
   return ubicacion;
 }
@@ -182,13 +215,13 @@ async function controlarConsumo(uid) {
     const usuario = usuarioSnap.data() || {};
 
     const totalGlobal = global.dia === dia ?
-            global.total || 0 : 0;
+      global.total || 0 : 0;
 
     const totalUsuario = usuario.dia === dia ?
-            usuario.totalDia || 0 : 0;
+      usuario.totalDia || 0 : 0;
 
     const totalMinuto = usuario.minuto === minuto ?
-            usuario.totalMinuto || 0 : 0;
+      usuario.totalMinuto || 0 : 0;
 
     if (totalGlobal >= LIMITE_DIA_GLOBAL) {
       throw new HttpsError(
@@ -235,7 +268,7 @@ exports.cotizarServicio = onCall(
       concurrency: 10,
     },
     async (request) => {
-      // VALIDAR AUTENTICACION
+    // VALIDAR AUTENTICACION
       if (!request.auth) {
         throw new HttpsError(
             "unauthenticated",
@@ -250,11 +283,11 @@ exports.cotizarServicio = onCall(
 
       // VALIDAR IDENTIFICADORES DE GOOGLE PLACES
       if (typeof origenId !== "string" ||
-            typeof destinoId !== "string" ||
-            !origenId.trim() ||
-            !destinoId.trim() ||
-            origenId.length > 300 ||
-            destinoId.length > 300) {
+      typeof destinoId !== "string" ||
+      !origenId.trim() ||
+      !destinoId.trim() ||
+      origenId.length > 300 ||
+      destinoId.length > 300) {
         throw new HttpsError(
             "invalid-argument",
             "Selecciona las direcciones desde Google Maps.",
@@ -262,7 +295,7 @@ exports.cotizarServicio = onCall(
       }
 
       try {
-        // CONTROLAR CONSUMO ANTES DE CONSULTAR GOOGLE
+      // CONTROLAR CONSUMO ANTES DE CONSULTAR GOOGLE
         await controlarConsumo(request.auth.uid);
 
         // VERIFICAR UBICACIONES DESDE EL SERVIDOR
@@ -272,7 +305,7 @@ exports.cotizarServicio = onCall(
         ]);
 
         const url = "https://routes.googleapis.com/" +
-                "directions/v2:computeRoutes";
+        "directions/v2:computeRoutes";
 
         const respuesta = await fetch(url, {
           method: "POST",
@@ -280,8 +313,8 @@ exports.cotizarServicio = onCall(
             "Content-Type": "application/json",
             "X-Goog-Api-Key": googleRoutesKey.value(),
             "X-Goog-FieldMask":
-                        "routes.distanceMeters,routes.duration," +
-                        "routes.polyline.encodedPolyline",
+            "routes.distanceMeters,routes.duration," +
+            "routes.polyline.encodedPolyline",
           },
           body: JSON.stringify({
             origin: {
@@ -325,7 +358,7 @@ exports.cotizarServicio = onCall(
         const resultado = await respuesta.json();
 
         if (!resultado.routes ||
-                resultado.routes.length === 0) {
+        resultado.routes.length === 0) {
           throw new HttpsError(
               "not-found",
               "No se encontro una ruta disponible.",
@@ -347,7 +380,7 @@ exports.cotizarServicio = onCall(
 
         // OBTENER GEOMETRIA DE LA RUTA
         const polyline = ruta.polyline ?
-                ruta.polyline.encodedPolyline || "" : "";
+        ruta.polyline.encodedPolyline || "" : "";
 
         // CALCULAR PRECIO
         const precioTotal = Math.max(
@@ -362,7 +395,7 @@ exports.cotizarServicio = onCall(
 
         // CALCULAR GANANCIA DEL MENSAJERO
         const gananciaMensajero =
-                precioTotal - comisionEmpresa;
+        precioTotal - comisionEmpresa;
         // CREAR COTIZACION SEGURA
         const cotizacionRef = db.collection(
             "cotizaciones",
@@ -370,7 +403,7 @@ exports.cotizarServicio = onCall(
 
         const vencimiento = Timestamp.fromMillis(
             Date.now() +
-                VIGENCIA_COTIZACION_MINUTOS * 60 * 1000,
+        VIGENCIA_COTIZACION_MINUTOS * 60 * 1000,
         );
 
         await cotizacionRef.set({
@@ -463,7 +496,7 @@ exports.confirmarServicio = onCall(
       const cotizacionId = datos.cotizacionId;
 
       if (typeof cotizacionId !== "string" ||
-            !/^[a-zA-Z0-9]{20}$/.test(cotizacionId)) {
+      !/^[a-zA-Z0-9]{20}$/.test(cotizacionId)) {
         throw new HttpsError(
             "invalid-argument",
             "La cotizacion no es valida.",
@@ -482,8 +515,8 @@ exports.confirmarServicio = onCall(
         const valor = datos[campo];
 
         if (typeof valor !== "string" ||
-                valor.trim().length === 0 ||
-                valor.trim().length > limite) {
+        valor.trim().length === 0 ||
+        valor.trim().length > limite) {
           throw new HttpsError(
               "invalid-argument",
               "Revisa el campo: " + campo,
@@ -549,9 +582,9 @@ exports.confirmarServicio = onCall(
 
               // VALIDAR VIGENCIA
               if (cotizacion.estado !== "vigente" ||
-                        !cotizacion.fechaVencimiento ||
-                        cotizacion.fechaVencimiento.toMillis() <=
-                        Date.now()) {
+            !cotizacion.fechaVencimiento ||
+            cotizacion.fechaVencimiento.toMillis() <=
+            Date.now()) {
                 throw new HttpsError(
                     "failed-precondition",
                     "La cotizacion vencio. Cotiza nuevamente.",
@@ -560,7 +593,7 @@ exports.confirmarServicio = onCall(
 
               // VALIDAR PRECIO ORIGINAL
               if (!Number.isInteger(cotizacion.precioTotal) ||
-                        cotizacion.precioTotal < TARIFA_MINIMA) {
+            cotizacion.precioTotal < TARIFA_MINIMA) {
                 throw new HttpsError(
                     "failed-precondition",
                     "El precio de la cotizacion no es valido.",
@@ -591,30 +624,30 @@ exports.confirmarServicio = onCall(
                 destino: cotizacion.destino,
 
                 distanciaMetros:
-                            cotizacion.distanciaMetros,
+              cotizacion.distanciaMetros,
 
                 distanciaKm:
-                            cotizacion.distanciaKm,
+              cotizacion.distanciaKm,
 
                 duracion: cotizacion.duracion,
 
                 precioTotal: cotizacion.precioTotal,
 
                 comisionEmpresa:
-                            cotizacion.comisionEmpresa,
+              cotizacion.comisionEmpresa,
 
                 gananciaMensajero:
-                            cotizacion.gananciaMensajero,
+              cotizacion.gananciaMensajero,
 
                 moneda: "COP",
                 estado: "pendiente",
                 mensajeroId: null,
 
                 fechaCreacion:
-                            FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
 
                 ultimaActualizacion:
-                            FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
               });
               // PUBLICAR SERVICIO DISPONIBLE PARA MENSAJEROS
 
@@ -666,10 +699,10 @@ exports.confirmarServicio = onCall(
                 estado: "pendiente",
 
                 fechaCreacion:
-                            FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
 
                 ultimaActualizacion:
-                            FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
               });
 
               // MARCAR COTIZACION COMO UTILIZADA
@@ -679,7 +712,7 @@ exports.confirmarServicio = onCall(
                 solicitudId: solicitudRef.id,
 
                 fechaUtilizacion:
-                            FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
               });
 
               return {
@@ -719,7 +752,7 @@ exports.aceptarServicio = onCall(
       concurrency: 10,
     },
     async (request) => {
-      // VALIDAR AUTENTICACION
+    // VALIDAR AUTENTICACION
 
       if (!request.auth) {
         throw new HttpsError(
@@ -735,7 +768,7 @@ exports.aceptarServicio = onCall(
       // VALIDAR IDENTIFICADOR DEL SERVICIO
 
       if (typeof servicioId !== "string" ||
-            !/^[a-zA-Z0-9]{20}$/.test(servicioId)) {
+      !/^[a-zA-Z0-9]{20}$/.test(servicioId)) {
         throw new HttpsError(
             "invalid-argument",
             "El servicio no es valido.",
@@ -764,16 +797,16 @@ exports.aceptarServicio = onCall(
               // LEER DOCUMENTOS
 
               const mensajeroSnap =
-                        await transaction.get(mensajeroRef);
+            await transaction.get(mensajeroRef);
 
               const servicioSnap =
-                        await transaction.get(servicioRef);
+            await transaction.get(servicioRef);
 
               const solicitudSnap =
-                        await transaction.get(solicitudRef);
+            await transaction.get(solicitudRef);
 
               const rastreoSnap =
-                        await transaction.get(rastreoRef);
+            await transaction.get(rastreoRef);
 
               // VALIDAR MENSAJERO
 
@@ -787,7 +820,7 @@ exports.aceptarServicio = onCall(
               const mensajero = mensajeroSnap.data();
 
               if (mensajero.activo !== true ||
-                        mensajero.rol !== "mensajero") {
+            mensajero.rol !== "mensajero") {
                 throw new HttpsError(
                     "permission-denied",
                     "Tu cuenta no esta habilitada.",
@@ -797,7 +830,7 @@ exports.aceptarServicio = onCall(
               // VALIDAR SOLICITUD
 
               if (!solicitudSnap.exists ||
-                        !rastreoSnap.exists) {
+            !rastreoSnap.exists) {
                 throw new HttpsError(
                     "not-found",
                     "El servicio no existe.",
@@ -809,7 +842,7 @@ exports.aceptarServicio = onCall(
               // EVITAR DUPLICADOS POR REINTENTOS
 
               if (solicitud.mensajeroId === uid &&
-                        solicitud.estado === "asignado") {
+            solicitud.estado === "asignado") {
                 return {
                   exitoso: true,
                   servicioId: servicioId,
@@ -821,18 +854,47 @@ exports.aceptarServicio = onCall(
               // VALIDAR DISPONIBILIDAD DEL MENSAJERO
 
               if (mensajero.disponible !== true ||
-                        mensajero.servicioActualId) {
+            mensajero.servicioActualId) {
                 throw new HttpsError(
                     "failed-precondition",
                     "No estas disponible para otro servicio.",
                 );
               }
+              // VALIDAR CONEXION GPS DEL MENSAJERO
 
+              const ubicacionRef = db.collection(
+                  "ubicaciones_mensajeros",
+              ).doc(uid);
+
+              const ubicacionSnap =
+    await transaction.get(ubicacionRef);
+
+              const ultimaUbicacion = ubicacionSnap.exists ?
+    ubicacionSnap.data().ultimaActualizacion :
+    null;
+
+              if (!(ultimaUbicacion instanceof Timestamp)) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Activa tu GPS antes de aceptar un servicio.",
+                );
+              }
+
+              const antiguedadGPS =
+    Date.now() - ultimaUbicacion.toMillis();
+
+              if (antiguedadGPS < 0 ||
+    antiguedadGPS > GPS_VIGENCIA_SEGUNDOS * 1000) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Tu GPS no esta actualizado. Verifica tu conexion.",
+                );
+              }
               // VALIDAR DISPONIBILIDAD DEL PEDIDO
 
               if (!servicioSnap.exists ||
-                        servicioSnap.data().estado !==
-                        "disponible") {
+            servicioSnap.data().estado !==
+            "disponible") {
                 throw new HttpsError(
                     "failed-precondition",
                     "Otro mensajero pudo aceptar el servicio.",
@@ -840,7 +902,7 @@ exports.aceptarServicio = onCall(
               }
 
               if (solicitud.estado !== "pendiente" ||
-                        solicitud.mensajeroId != null) {
+            solicitud.mensajeroId != null) {
                 throw new HttpsError(
                     "failed-precondition",
                     "El servicio ya no esta disponible.",
@@ -854,10 +916,10 @@ exports.aceptarServicio = onCall(
                 estado: "asignado",
 
                 fechaAsignacion:
-                            FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
 
                 ultimaActualizacion:
-                            FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
               });
 
               // ACTUALIZAR RASTREO DEL CLIENTE
@@ -866,7 +928,7 @@ exports.aceptarServicio = onCall(
                 estado: "asignado",
 
                 ultimaActualizacion:
-                            FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
               });
 
               // MARCAR MENSAJERO COMO OCUPADO
@@ -876,7 +938,7 @@ exports.aceptarServicio = onCall(
                 servicioActualId: servicioId,
 
                 ultimaActualizacion:
-                            FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
               });
 
               // RETIRAR SERVICIO DE LA LISTA
@@ -932,7 +994,7 @@ exports.actualizarEstadoServicio = onCall(
       const nuevoEstado = datos.nuevoEstado;
 
       if (typeof servicioId !== "string" ||
-            !/^[a-zA-Z0-9]{20}$/.test(servicioId)) {
+      !/^[a-zA-Z0-9]{20}$/.test(servicioId)) {
         throw new HttpsError(
             "invalid-argument",
             "El servicio no es valido.",
@@ -968,13 +1030,13 @@ exports.actualizarEstadoServicio = onCall(
         return await db.runTransaction(
             async (transaction) => {
               const mensajeroSnap =
-                        await transaction.get(mensajeroRef);
+            await transaction.get(mensajeroRef);
 
               const solicitudSnap =
-                        await transaction.get(solicitudRef);
+            await transaction.get(solicitudRef);
 
               const rastreoSnap =
-                        await transaction.get(rastreoRef);
+            await transaction.get(rastreoRef);
 
               if (!mensajeroSnap.exists) {
                 throw new HttpsError(
@@ -986,7 +1048,7 @@ exports.actualizarEstadoServicio = onCall(
               const mensajero = mensajeroSnap.data();
 
               if (mensajero.activo !== true ||
-                        mensajero.rol !== "mensajero") {
+            mensajero.rol !== "mensajero") {
                 throw new HttpsError(
                     "permission-denied",
                     "Tu cuenta no esta habilitada.",
@@ -994,7 +1056,7 @@ exports.actualizarEstadoServicio = onCall(
               }
 
               if (!solicitudSnap.exists ||
-                        !rastreoSnap.exists) {
+            !rastreoSnap.exists) {
                 throw new HttpsError(
                     "not-found",
                     "El servicio no existe.",
@@ -1022,7 +1084,7 @@ exports.actualizarEstadoServicio = onCall(
               }
 
               if (mensajero.servicioActualId !==
-                        servicioId) {
+            servicioId) {
                 throw new HttpsError(
                     "failed-precondition",
                     "Este no es tu servicio actual.",
@@ -1038,7 +1100,7 @@ exports.actualizarEstadoServicio = onCall(
               };
 
               if (transiciones[solicitud.estado] !==
-                        nuevoEstado) {
+            nuevoEstado) {
                 throw new HttpsError(
                     "failed-precondition",
                     "No puedes saltar etapas del servicio.",
@@ -1048,22 +1110,22 @@ exports.actualizarEstadoServicio = onCall(
               const actualizacion = {
                 estado: nuevoEstado,
                 ultimaActualizacion:
-                            FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
               };
 
               if (nuevoEstado === "recogido") {
                 actualizacion.fechaRecogida =
-                            FieldValue.serverTimestamp();
+              FieldValue.serverTimestamp();
               }
 
               if (nuevoEstado === "en_camino") {
                 actualizacion.fechaEnCamino =
-                            FieldValue.serverTimestamp();
+              FieldValue.serverTimestamp();
               }
 
               if (nuevoEstado === "entregado") {
                 actualizacion.fechaEntrega =
-                            FieldValue.serverTimestamp();
+              FieldValue.serverTimestamp();
               }
 
               // ACTUALIZAR SOLICITUD
@@ -1078,7 +1140,7 @@ exports.actualizarEstadoServicio = onCall(
               transaction.update(rastreoRef, {
                 estado: nuevoEstado,
                 ultimaActualizacion:
-                            FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
               });
 
               // LIBERAR MENSAJERO AL FINALIZAR
@@ -1088,7 +1150,7 @@ exports.actualizarEstadoServicio = onCall(
                   disponible: true,
                   servicioActualId: null,
                   ultimaActualizacion:
-                                FieldValue.serverTimestamp(),
+                FieldValue.serverTimestamp(),
                 });
               }
 
@@ -1125,7 +1187,7 @@ exports.editarMensajero = onCall(
     async (request) => {
       if (
         !request.auth ||
-            request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
+      request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
       ) {
         throw new HttpsError(
             "permission-denied",
@@ -1143,20 +1205,20 @@ exports.editarMensajero = onCall(
 
       if (
         typeof mensajeroId !== "string" ||
-            mensajeroId.length === 0 ||
-            mensajeroId.length > 128 ||
-            mensajeroId.includes("/") ||
-            mensajeroId === "." ||
-            mensajeroId === ".." ||
-            mensajeroId === request.auth.uid ||
-            nombre.length < 3 ||
-            nombre.length > 100 ||
-            correo.length > 254 ||
-            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) ||
-            !/^\d{10}$/.test(telefono) ||
-            typeof password !== "string" ||
-            (password !== "" &&
-                (password.length < 8 || password.length > 128))
+      mensajeroId.length === 0 ||
+      mensajeroId.length > 128 ||
+      mensajeroId.includes("/") ||
+      mensajeroId === "." ||
+      mensajeroId === ".." ||
+      mensajeroId === request.auth.uid ||
+      nombre.length < 3 ||
+      nombre.length > 100 ||
+      correo.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) ||
+      !/^\d{10}$/.test(telefono) ||
+      typeof password !== "string" ||
+      (password !== "" &&
+        (password.length < 8 || password.length > 128))
       ) {
         throw new HttpsError(
             "invalid-argument",
@@ -1216,9 +1278,9 @@ exports.editarMensajero = onCall(
           correo: correo,
           telefono: telefono,
           ultimaActualizacion:
-                    FieldValue.serverTimestamp(),
+          FieldValue.serverTimestamp(),
           fechaEdicion:
-                    FieldValue.serverTimestamp(),
+          FieldValue.serverTimestamp(),
           editadoPor: request.auth.uid,
         });
 
@@ -1238,8 +1300,8 @@ exports.editarMensajero = onCall(
       } catch (error) {
         if (
           authActualizado &&
-                !perfilActualizado &&
-                usuarioAnterior
+        !perfilActualizado &&
+        usuarioAnterior
         ) {
           try {
             await auth.updateUser(mensajeroId, {
@@ -1297,11 +1359,11 @@ exports.crearMensajero = onCall(
       concurrency: 10,
     },
     async (request) => {
-      // VALIDAR ADMINISTRADOR
+    // VALIDAR ADMINISTRADOR
 
       if (
         !request.auth ||
-        request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
+      request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
       ) {
         throw new HttpsError(
             "permission-denied",
@@ -1320,13 +1382,13 @@ exports.crearMensajero = onCall(
 
       if (
         nombre.length < 3 ||
-        nombre.length > 100 ||
-        correo.length > 254 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) ||
-        !/^\d{10}$/.test(telefono) ||
-        typeof password !== "string" ||
-        password.length < 8 ||
-        password.length > 128
+      nombre.length > 100 ||
+      correo.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) ||
+      !/^\d{10}$/.test(telefono) ||
+      typeof password !== "string" ||
+      password.length < 8 ||
+      password.length > 128
       ) {
         throw new HttpsError(
             "invalid-argument",
@@ -1340,7 +1402,7 @@ exports.crearMensajero = onCall(
       let perfilCreado = false;
 
       try {
-        // CREAR CUENTA EN FIREBASE AUTHENTICATION
+      // CREAR CUENTA EN FIREBASE AUTHENTICATION
 
         usuarioCreado = await auth.createUser({
           email: correo,
@@ -1364,10 +1426,10 @@ exports.crearMensajero = onCall(
               servicioActualId: null,
 
               fechaCreacion:
-                  FieldValue.serverTimestamp(),
+            FieldValue.serverTimestamp(),
 
               ultimaActualizacion:
-                  FieldValue.serverTimestamp(),
+            FieldValue.serverTimestamp(),
 
               creadoPor: request.auth.uid,
             });
@@ -1380,7 +1442,7 @@ exports.crearMensajero = onCall(
           mensaje: "Mensajero registrado correctamente.",
         };
       } catch (error) {
-        // REVISAR Y REVERTIR CUENTA SI FALLA FIRESTORE
+      // REVISAR Y REVERTIR CUENTA SI FALLA FIRESTORE
 
         if (usuarioCreado && !perfilCreado) {
           try {
@@ -1434,11 +1496,11 @@ exports.cambiarEstadoMensajero = onCall(
       concurrency: 10,
     },
     async (request) => {
-      // VALIDAR ADMINISTRADOR
+    // VALIDAR ADMINISTRADOR
 
       if (
         !request.auth ||
-        request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
+      request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
       ) {
         throw new HttpsError(
             "permission-denied",
@@ -1454,13 +1516,13 @@ exports.cambiarEstadoMensajero = onCall(
 
       if (
         typeof mensajeroId !== "string" ||
-        mensajeroId.length === 0 ||
-        mensajeroId.length > 128 ||
-        mensajeroId.includes("/") ||
-        mensajeroId === "." ||
-        mensajeroId === ".." ||
-        mensajeroId === request.auth.uid ||
-        typeof activo !== "boolean"
+      mensajeroId.length === 0 ||
+      mensajeroId.length > 128 ||
+      mensajeroId.includes("/") ||
+      mensajeroId === "." ||
+      mensajeroId === ".." ||
+      mensajeroId === request.auth.uid ||
+      typeof activo !== "boolean"
       ) {
         throw new HttpsError(
             "invalid-argument",
@@ -1476,7 +1538,7 @@ exports.cambiarEstadoMensajero = onCall(
         return await db.runTransaction(
             async (transaction) => {
               const documento =
-                  await transaction.get(referencia);
+            await transaction.get(referencia);
 
               if (!documento.exists) {
                 throw new HttpsError(
@@ -1521,13 +1583,13 @@ exports.cambiarEstadoMensajero = onCall(
                 disponible: false,
 
                 ultimaActualizacion:
-                    FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
 
                 fechaCambioEstado:
-                    FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
 
                 estadoModificadoPor:
-                    request.auth.uid,
+              request.auth.uid,
               });
 
               return {
@@ -1536,8 +1598,8 @@ exports.cambiarEstadoMensajero = onCall(
                 activo: activo,
                 yaActualizado: false,
                 mensaje: activo ?
-                    "Mensajero reactivado correctamente." :
-                    "Mensajero suspendido correctamente.",
+              "Mensajero reactivado correctamente." :
+              "Mensajero suspendido correctamente.",
               };
             },
         );
@@ -1572,7 +1634,7 @@ exports.cambiarEstadoServicioAdmin = onCall(
     async (request) => {
       if (
         !request.auth ||
-        request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
+      request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
       ) {
         throw new HttpsError(
             "permission-denied",
@@ -1586,13 +1648,13 @@ exports.cambiarEstadoServicioAdmin = onCall(
 
       if (
         typeof servicioId !== "string" ||
-        !/^[a-zA-Z0-9]{20}$/.test(servicioId) ||
-        ![
-          "recogido",
-          "en_camino",
-          "entregado",
-          "cancelado",
-        ].includes(nuevoEstado)
+      !/^[a-zA-Z0-9]{20}$/.test(servicioId) ||
+      ![
+        "recogido",
+        "en_camino",
+        "entregado",
+        "cancelado",
+      ].includes(nuevoEstado)
       ) {
         throw new HttpsError(
             "invalid-argument",
@@ -1616,14 +1678,14 @@ exports.cambiarEstadoServicioAdmin = onCall(
         return await db.runTransaction(
             async (transaction) => {
               const solicitudSnap =
-                  await transaction.get(solicitudRef);
+            await transaction.get(solicitudRef);
 
               const rastreoSnap =
-                  await transaction.get(rastreoRef);
+            await transaction.get(rastreoRef);
 
               if (
                 !solicitudSnap.exists ||
-                !rastreoSnap.exists
+            !rastreoSnap.exists
               ) {
                 throw new HttpsError(
                     "not-found",
@@ -1653,7 +1715,7 @@ exports.cambiarEstadoServicioAdmin = onCall(
               };
 
               const permitidos =
-                  transiciones[estadoActual] || [];
+            transiciones[estadoActual] || [];
 
               if (!permitidos.includes(nuevoEstado)) {
                 throw new HttpsError(
@@ -1675,8 +1737,8 @@ exports.cambiarEstadoServicioAdmin = onCall(
               } else {
                 if (
                   typeof solicitud.mensajeroId !== "string" ||
-                  !solicitud.mensajeroId ||
-                  solicitud.mensajeroId.includes("/")
+              !solicitud.mensajeroId ||
+              solicitud.mensajeroId.includes("/")
                 ) {
                   throw new HttpsError(
                       "failed-precondition",
@@ -1689,7 +1751,7 @@ exports.cambiarEstadoServicioAdmin = onCall(
                 ).doc(solicitud.mensajeroId);
 
                 const mensajeroSnap =
-                    await transaction.get(mensajeroRef);
+              await transaction.get(mensajeroRef);
 
                 if (!mensajeroSnap.exists) {
                   throw new HttpsError(
@@ -1702,7 +1764,7 @@ exports.cambiarEstadoServicioAdmin = onCall(
 
                 if (
                   mensajero.rol !== "mensajero" ||
-                  mensajero.servicioActualId !== servicioId
+              mensajero.servicioActualId !== servicioId
                 ) {
                   throw new HttpsError(
                       "failed-precondition",
@@ -1714,31 +1776,31 @@ exports.cambiarEstadoServicioAdmin = onCall(
               const actualizacion = {
                 estado: nuevoEstado,
                 ultimaActualizacion:
-                    FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
                 estadoModificadoPor: request.auth.uid,
               };
 
               if (nuevoEstado === "recogido") {
                 actualizacion.fechaRecogida =
-                    FieldValue.serverTimestamp();
+              FieldValue.serverTimestamp();
               }
 
               if (nuevoEstado === "en_camino") {
                 actualizacion.fechaEnCamino =
-                    FieldValue.serverTimestamp();
+              FieldValue.serverTimestamp();
               }
 
               if (nuevoEstado === "entregado") {
                 actualizacion.fechaEntrega =
-                    FieldValue.serverTimestamp();
+              FieldValue.serverTimestamp();
               }
 
               if (nuevoEstado === "cancelado") {
                 actualizacion.fechaCancelacion =
-                    FieldValue.serverTimestamp();
+              FieldValue.serverTimestamp();
 
                 actualizacion.canceladoPor =
-                    request.auth.uid;
+              request.auth.uid;
               }
 
               transaction.update(
@@ -1749,12 +1811,12 @@ exports.cambiarEstadoServicioAdmin = onCall(
               transaction.update(rastreoRef, {
                 estado: nuevoEstado,
                 ultimaActualizacion:
-                    FieldValue.serverTimestamp(),
+              FieldValue.serverTimestamp(),
               });
 
               if (
                 nuevoEstado === "entregado" ||
-                nuevoEstado === "cancelado"
+            nuevoEstado === "cancelado"
               ) {
                 transaction.delete(disponibleRef);
 
@@ -1763,7 +1825,7 @@ exports.cambiarEstadoServicioAdmin = onCall(
                     disponible: mensajero.activo === true,
                     servicioActualId: null,
                     ultimaActualizacion:
-                        FieldValue.serverTimestamp(),
+                  FieldValue.serverTimestamp(),
                   });
                 }
               }
@@ -1791,6 +1853,978 @@ exports.cambiarEstadoServicioAdmin = onCall(
         throw new HttpsError(
             "internal",
             "No fue posible actualizar el servicio.",
+        );
+      }
+    },
+);
+
+// =====================================================
+// GOOGLE PLACES ANDROID - CONTROL DE CONSUMO
+// =====================================================
+
+const LIMITE_PLACES_MINUTO = 30;
+const LIMITE_PLACES_DIA_USUARIO = 150;
+const LIMITE_PLACES_DIA_GLOBAL = 1000;
+
+/**
+ * Controla el consumo de Google Places.
+ * @param {string} uid Identificador del usuario.
+ * @return {Promise<void>} Resultado de la transaccion.
+ */
+async function controlarConsumoPlaces(uid) {
+  const ahora = Date.now();
+
+  const dia = new Date(
+      ahora - 5 * 60 * 60 * 1000,
+  ).toISOString().slice(0, 10);
+
+  const minuto = Math.floor(ahora / 60000);
+
+  const globalRef = db.collection(
+      "control_places",
+  ).doc("global");
+
+  const usuarioRef = db.collection(
+      "control_places_usuarios",
+  ).doc(uid);
+
+  await db.runTransaction(async (transaction) => {
+    const globalSnap = await transaction.get(globalRef);
+    const usuarioSnap = await transaction.get(usuarioRef);
+
+    const global = globalSnap.data() || {};
+    const usuario = usuarioSnap.data() || {};
+
+    const totalGlobal = global.dia === dia ?
+      global.total || 0 : 0;
+
+    const totalUsuario = usuario.dia === dia ?
+      usuario.totalDia || 0 : 0;
+
+    const totalMinuto = usuario.minuto === minuto ?
+      usuario.totalMinuto || 0 : 0;
+
+    if (totalGlobal >= LIMITE_PLACES_DIA_GLOBAL) {
+      throw new HttpsError(
+          "resource-exhausted",
+          "Limite diario de busquedas alcanzado.",
+      );
+    }
+
+    if (totalUsuario >= LIMITE_PLACES_DIA_USUARIO) {
+      throw new HttpsError(
+          "resource-exhausted",
+          "Alcanzaste tu limite diario de busquedas.",
+      );
+    }
+
+    if (totalMinuto >= LIMITE_PLACES_MINUTO) {
+      throw new HttpsError(
+          "resource-exhausted",
+          "Espera un momento antes de buscar nuevamente.",
+      );
+    }
+
+    transaction.set(globalRef, {
+      dia: dia,
+      total: totalGlobal + 1,
+    });
+
+    transaction.set(usuarioRef, {
+      dia: dia,
+      minuto: minuto,
+      totalDia: totalUsuario + 1,
+      totalMinuto: totalMinuto + 1,
+    });
+  });
+}
+// =====================================================
+// GOOGLE PLACES ANDROID - BUSCAR DIRECCIONES
+// =====================================================
+
+exports.buscarDirecciones = onCall(
+    {
+      secrets: [googlePlacesKey],
+      timeoutSeconds: 20,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const texto = request.data?.texto;
+      const sessionToken = request.data?.sessionToken;
+
+      if (
+        typeof texto !== "string" ||
+      texto.trim().length < 3 ||
+      texto.length > 200
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Escribe una direccion valida.",
+        );
+      }
+
+      if (
+        typeof sessionToken !== "string" ||
+      !/^[a-f0-9]{32}$/.test(sessionToken)
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Sesion de busqueda no valida.",
+        );
+      }
+
+      await controlarConsumoPlaces(request.auth.uid);
+
+      try {
+        const respuesta = await fetch(
+            "https://places.googleapis.com/v1/places:autocomplete",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Goog-Api-Key": googlePlacesKey.value(),
+                "X-Goog-FieldMask":
+              "suggestions.placePrediction.placeId," +
+              "suggestions.placePrediction.text.text",
+              },
+              body: JSON.stringify({
+                input: texto.trim(),
+                languageCode: "es",
+                regionCode: "CO",
+                includedRegionCodes: ["co"],
+                sessionToken: sessionToken,
+                locationBias: {
+                  rectangle: {
+                    low: {
+                      latitude: 6.00,
+                      longitude: -75.75,
+                    },
+                    high: {
+                      latitude: 6.50,
+                      longitude: -75.35,
+                    },
+                  },
+                },
+              }),
+              signal: AbortSignal.timeout(10000),
+            },
+        );
+
+        if (!respuesta.ok) {
+          const detalleError = await respuesta.json().catch(() => ({}));
+
+          logger.error("Error buscando direcciones", {
+            status: respuesta.status,
+            codigoGoogle: detalleError.error?.status || "",
+            mensajeGoogle: detalleError.error?.message || "",
+          });
+
+          throw new HttpsError(
+              "unavailable",
+              "No fue posible buscar direcciones.",
+          );
+        }
+        const datos = await respuesta.json();
+
+        const sugerencias = (datos.suggestions || [])
+            .map((item) => item.placePrediction)
+            .filter((item) => item?.placeId && item?.text?.text)
+            .map((item) => ({
+              placeId: item.placeId,
+              descripcion: item.text.text,
+            }));
+
+        return {
+          sugerencias: sugerencias,
+        };
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        logger.error("Error en buscarDirecciones", {
+          tipo: error.name,
+        });
+
+        throw new HttpsError(
+            "unavailable",
+            "No fue posible consultar las direcciones.",
+        );
+      }
+    },
+);
+// =====================================================
+// GOOGLE PLACES ANDROID - OBTENER UBICACION
+// =====================================================
+
+exports.obtenerUbicacion = onCall(
+    {
+      secrets: [googlePlacesKey],
+      timeoutSeconds: 20,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const placeId = request.data?.placeId;
+      const sessionToken = request.data?.sessionToken;
+
+      if (
+        typeof placeId !== "string" ||
+      placeId.trim().length === 0 ||
+      placeId.length > 300
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "La direccion seleccionada no es valida.",
+        );
+      }
+
+      if (
+        typeof sessionToken !== "string" ||
+      !/^[a-f0-9]{32}$/.test(sessionToken)
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Sesion de busqueda no valida.",
+        );
+      }
+
+      await controlarConsumoPlaces(request.auth.uid);
+
+      try {
+        const ubicacion = await verificarUbicacion(
+            placeId,
+            sessionToken,
+        );
+
+        return ubicacion;
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        logger.error("Error en obtenerUbicacion", {
+          tipo: error.name,
+          detalle: error.message,
+          causa: error.cause?.code || "",
+        });
+
+        throw new HttpsError(
+            "unavailable",
+            "No fue posible obtener la ubicacion.",
+        );
+      }
+    },
+);
+
+// ==================================================
+// REGISTRO SEGURO DE DISPOSITIVOS PARA NOTIFICACIONES
+// ==================================================
+
+exports.registrarDispositivoMensajero = onCall(
+    {
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+    },
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const uid = request.auth.uid;
+      const token = request.data?.token;
+
+      if (!entornoLocalAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Registro disponible solo en pruebas locales.",
+        );
+      }
+
+      if (!fidValido(token) && !tokenSimuladoValido(token)) {
+        throw new HttpsError(
+            "invalid-argument",
+            "El token del dispositivo no es valido.",
+        );
+      }
+
+      const {createHash} = require("node:crypto");
+
+      const dispositivoId = createHash("sha256")
+          .update(token)
+          .digest("hex");
+
+      const mensajeroRef = db.collection("mensajeros").doc(uid);
+
+      const dispositivoRef = db.collection(
+          "dispositivos_mensajeros",
+      ).doc(dispositivoId);
+
+      await db.runTransaction(async (transaction) => {
+        const mensajeroSnap = await transaction.get(mensajeroRef);
+
+        if (!mensajeroSnap.exists ||
+            mensajeroSnap.data().activo !== true ||
+            mensajeroSnap.data().rol !== "mensajero") {
+          throw new HttpsError(
+              "permission-denied",
+              "Tu cuenta no esta habilitada como mensajero.",
+          );
+        }
+
+        const dispositivoSnap = await transaction.get(dispositivoRef);
+
+        if (dispositivoSnap.exists &&
+            dispositivoSnap.data().mensajeroId !== uid) {
+          throw new HttpsError(
+              "permission-denied",
+              "El dispositivo pertenece a otra cuenta.",
+          );
+        }
+
+        transaction.set(dispositivoRef, {
+          mensajeroId: uid,
+          token: token,
+          tipoIdentificador: fidValido(token) ? "fid" : "simulado",
+          proyectoFcm: fidValido(token) ? "studio-70-fcm-pruebas" : null,
+          plataforma: "android",
+          activo: true,
+          ultimaActualizacion: FieldValue.serverTimestamp(),
+        });
+      });
+
+      return {exitoso: true};
+    },
+);
+
+exports.eliminarDispositivoMensajero = onCall(
+    {
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+    },
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const uid = request.auth.uid;
+      const token = request.data?.token;
+
+      if (!entornoLocalAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Registro disponible solo en pruebas locales.",
+        );
+      }
+
+      if (!fidValido(token) && !tokenSimuladoValido(token)) {
+        throw new HttpsError(
+            "invalid-argument",
+            "El token del dispositivo no es valido.",
+        );
+      }
+
+      const {createHash} = require("node:crypto");
+
+      const dispositivoId = createHash("sha256")
+          .update(token)
+          .digest("hex");
+
+      const dispositivoRef = db.collection(
+          "dispositivos_mensajeros",
+      ).doc(dispositivoId);
+
+      await db.runTransaction(async (transaction) => {
+        const dispositivoSnap = await transaction.get(dispositivoRef);
+
+        if (!dispositivoSnap.exists) return;
+
+        if (dispositivoSnap.data().mensajeroId !== uid) {
+          throw new HttpsError(
+              "permission-denied",
+              "El dispositivo no pertenece a tu cuenta.",
+          );
+        }
+
+        transaction.delete(dispositivoRef);
+      });
+
+      return {exitoso: true};
+    },
+);
+
+// ==================================================
+// DETECTOR DE NUEVOS SERVICIOS - SIMULACION LOCAL
+// ==================================================
+
+exports.notificarNuevoServicio = onDocumentCreated(
+    {
+      document: "servicios_disponibles/{servicioId}",
+      region: "us-central1",
+      timeoutSeconds: 60,
+      memory: "256MiB",
+      maxInstances: 3,
+    },
+    async (event) => {
+      if (!entornoLocalAutorizado(db)) {
+        return;
+      }
+
+      if (!event.data) return;
+
+      const servicioId = event.params.servicioId;
+
+      if (event.data.data().estado !== "disponible") return;
+
+      const servicioRef = db.collection(
+          "servicios_disponibles",
+      ).doc(servicioId);
+
+      const solicitudRef = db.collection(
+          "solicitudes",
+      ).doc(servicioId);
+
+      const registroRef = db.collection(
+          "notificaciones_simuladas",
+      ).doc(servicioId);
+
+      const registroAnterior = await registroRef.get();
+
+      if (registroAnterior.exists) return;
+
+      const destinatarios = await seleccionarDestinatarios(
+          db,
+          GPS_VIGENCIA_SEGUNDOS,
+      );
+
+      const mensajeros = [...new Set(
+          destinatarios.map((d) => d.mensajeroId),
+      )];
+
+      const resultado = await db.runTransaction(async (transaction) => {
+        const registro = await transaction.get(registroRef);
+        const servicio = await transaction.get(servicioRef);
+        const solicitud = await transaction.get(solicitudRef);
+
+        if (registro.exists ||
+            !servicio.exists ||
+            !solicitud.exists ||
+            servicio.data().estado !== "disponible" ||
+            solicitud.data().estado !== "pendiente" ||
+            solicitud.data().mensajeroId != null) {
+          return false;
+        }
+
+        transaction.create(registroRef, {
+          servicioId: servicioId,
+          eventoId: event.id,
+          modo: "simulado",
+          estado: "simulado",
+          cantidadMensajeros: mensajeros.length,
+          cantidadDispositivos: destinatarios.length,
+          mensajeros: mensajeros,
+          fechaCreacion: FieldValue.serverTimestamp(),
+        });
+
+        return true;
+      });
+
+      if (resultado) {
+        logger.info("STUDIO 70: Notificacion simulada registrada", {
+          servicioId: servicioId,
+          mensajeros: mensajeros.length,
+          dispositivos: destinatarios.length,
+        });
+      }
+    },
+);
+
+// NOTIFICACIONES REALES FCM - EXCLUSIVO PARA PRUEBAS
+
+const {
+  procesarNotificacionesReales,
+} = require("./coordinador_fcm");
+
+const {
+  envioRealHabilitado,
+} = require("./envio_fcm");
+
+exports.notificarNuevoServicioReal = onDocumentCreated(
+    {
+      document: "servicios_disponibles/{servicioId}",
+      region: "us-central1",
+      timeoutSeconds: 60,
+      memory: "256MiB",
+      maxInstances: 3,
+      retry: false,
+    },
+    async (event) => {
+      if (!envioRealHabilitado(db)) return;
+
+      if (!event.data) return;
+
+      if (event.data.data().estado !== "disponible") {
+        return;
+      }
+
+      const servicioId = event.params.servicioId;
+
+      try {
+        await procesarNotificacionesReales(
+            db,
+            servicioId,
+            event.id,
+            GPS_VIGENCIA_SEGUNDOS,
+        );
+      } catch (_) {
+        logger.error(
+            "STUDIO 70: Procesamiento FCM interrumpido",
+            {servicioId: servicioId},
+        );
+      }
+    },
+);
+
+
+/**
+ * Recibe documentos privados del mensajero autenticado.
+ * Disponible exclusivamente en el entorno de pruebas.
+ */
+exports.subirDocumentoMensajero = onCall(
+    {
+      region: "us-central1",
+      memory: "512MiB",
+      timeoutSeconds: 60,
+      maxInstances: 1,
+      concurrency: 1,
+    },
+    async (request) => {
+      if (!entornoLocalAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Funcion disponible exclusivamente en pruebas.",
+        );
+      }
+
+      const {getApp} = require("firebase-admin/app");
+
+      const {
+        procesarSubidaDocumental,
+      } = require("./subida_documental");
+
+      try {
+        return await procesarSubidaDocumental(
+            getApp(),
+            db,
+            request,
+        );
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        logger.error(
+            "Error interno en subida documental.",
+        );
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible procesar el documento.",
+        );
+      }
+    },
+);
+
+
+exports.consultarDocumentosMensajero = onCall(
+    {
+      region: "us-central1",
+      memory: "256MiB",
+      timeoutSeconds: 30,
+      maxInstances: 1,
+      concurrency: 1,
+    },
+    async (request) => {
+      if (!entornoLocalAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Funcion disponible exclusivamente en pruebas.",
+        );
+      }
+
+      const {
+        procesarConsultaDocumental,
+      } = require("./consulta_documental");
+
+      try {
+        return await procesarConsultaDocumental(
+            db,
+            request,
+        );
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        logger.error(
+            "Error interno en consulta documental.",
+        );
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible consultar los documentos.",
+        );
+      }
+    },
+);
+
+
+// Visualizacion privada de documentos del mensajero.
+// Disponible exclusivamente en el entorno de pruebas.
+exports.obtenerDocumentoMensajero = onCall(
+    {
+      region: "us-central1",
+      memory: "256MiB",
+      timeoutSeconds: 45,
+      maxInstances: 1,
+      concurrency: 1,
+    },
+    async (request) => {
+      if (!entornoLocalAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Visualizacion disponible exclusivamente en pruebas.",
+        );
+      }
+
+      try {
+        const {getApp} = require("firebase-admin/app");
+
+        const {
+          procesarVisualizacionDocumental,
+        } = require("./visualizacion_documental");
+
+        return await procesarVisualizacionDocumental(
+            getApp(),
+            db,
+            request,
+        );
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        console.error(
+            "Error interno de visualizacion documental.",
+        );
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible recuperar el documento.",
+        );
+      }
+    },
+);
+
+
+/**
+ * Aprueba o rechaza una version documental.
+ * Disponible exclusivamente en el entorno de pruebas.
+ */
+exports.revisarDocumentoMensajero = onCall(
+    {
+      region: "us-central1",
+      memory: "256MiB",
+      timeoutSeconds: 45,
+      maxInstances: 1,
+      concurrency: 1,
+    },
+    async (request) => {
+      if (!entornoLocalAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Revision disponible exclusivamente en pruebas.",
+        );
+      }
+
+      try {
+        const {getApp} = require("firebase-admin/app");
+
+        const {
+          procesarRevisionDocumental,
+        } = require("./revision_transaccional");
+
+        return await procesarRevisionDocumental(
+            getApp(),
+            db,
+            request,
+        );
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        logger.error(
+            "Error interno en revision documental.",
+        );
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible completar la revision documental.",
+        );
+      }
+    },
+);
+
+
+// ==================================================
+// FOTO PRIVADA DEL MENSAJERO - FASE 118
+// ==================================================
+
+exports.obtenerFotoPerfilMensajero = onCall(
+    {
+      region: "us-central1",
+      memory: "256MiB",
+      timeoutSeconds: 45,
+      maxInstances: 1,
+      concurrency: 1,
+    },
+    async (request) => {
+      if (!entornoLocalAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Fotografia disponible exclusivamente en pruebas.",
+        );
+      }
+
+      try {
+        const {getApp} = require("firebase-admin/app");
+
+        const {
+          procesarFotoPerfilMensajero,
+        } = require("./foto_perfil_mensajero");
+
+        return await procesarFotoPerfilMensajero(
+            getApp(),
+            db,
+            request,
+        );
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        console.error(
+            "Error interno de fotografia de perfil.",
+        );
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible recuperar la fotografia.",
+        );
+      }
+    },
+);
+
+
+// FASE 118 - DATOS PERSONALES Y VEHICULARES PRIVADOS
+
+exports.guardarDatosPrivadosMensajero = onCall(
+    {
+      secrets: [cedulaHmacKey],
+      region: "us-central1",
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 1,
+      concurrency: 1,
+    },
+    async (request) => {
+      if (!entornoLocalAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Funcion disponible exclusivamente en pruebas.",
+        );
+      }
+
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      if (
+        request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2" ||
+        request.auth.token?.firebase?.sign_in_provider === "anonymous"
+      ) {
+        throw new HttpsError(
+            "permission-denied",
+            "Solo el administrador puede modificar estos datos.",
+        );
+      }
+
+      const datos = request.data;
+
+      if (
+        !datos ||
+        typeof datos !== "object" ||
+        Array.isArray(datos) ||
+        Object.keys(datos).length !== 2 ||
+        !Object.prototype.hasOwnProperty.call(datos, "mensajeroId") ||
+        !Object.prototype.hasOwnProperty.call(datos, "datos")
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Solicitud no valida.",
+        );
+      }
+
+      try {
+        const {
+          guardarDatosPrivados,
+        } = require("./datos_privados_mensajero");
+
+        return await guardarDatosPrivados(
+            db,
+            request.auth,
+            datos.mensajeroId,
+            datos.datos,
+        );
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        console.error("Error interno al guardar datos privados.");
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible guardar los datos.",
+        );
+      }
+    },
+);
+
+exports.consultarDatosPrivadosMensajero = onCall(
+    {
+      secrets: [cedulaHmacKey],
+      region: "us-central1",
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 1,
+      concurrency: 1,
+    },
+    async (request) => {
+      if (!entornoLocalAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Funcion disponible exclusivamente en pruebas.",
+        );
+      }
+
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      if (
+        !request.auth.token?.firebase?.sign_in_provider ||
+        request.auth.token.firebase.sign_in_provider === "anonymous"
+      ) {
+        throw new HttpsError(
+            "permission-denied",
+            "Cuenta no autorizada.",
+        );
+      }
+
+      const datos = request.data;
+
+      if (
+        !datos ||
+        typeof datos !== "object" ||
+        Array.isArray(datos)
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Solicitud no valida.",
+        );
+      }
+
+      const esAdmin =
+        request.auth.uid === "0kNQGzNnWnSGykVKbHrvgGTA1KR2";
+
+      let mensajeroId;
+
+      if (esAdmin) {
+        if (
+          Object.keys(datos).length !== 1 ||
+          !Object.prototype.hasOwnProperty.call(datos, "mensajeroId")
+        ) {
+          throw new HttpsError(
+              "invalid-argument",
+              "Debes indicar el mensajero.",
+          );
+        }
+
+        mensajeroId = datos.mensajeroId;
+      } else {
+        if (Object.keys(datos).length !== 0) {
+          throw new HttpsError(
+              "invalid-argument",
+              "La solicitud no admite parametros.",
+          );
+        }
+
+        mensajeroId = request.auth.uid;
+      }
+
+      try {
+        const {
+          consultarDatosPrivados,
+        } = require("./datos_privados_mensajero");
+
+        return await consultarDatosPrivados(
+            db,
+            request.auth,
+            mensajeroId,
+        );
+      } catch (error) {
+        if (error instanceof HttpsError) {
+          throw error;
+        }
+
+        console.error("Error interno al consultar datos privados.");
+
+        throw new HttpsError(
+            "internal",
+            "No fue posible consultar los datos.",
         );
       }
     },

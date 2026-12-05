@@ -1,11 +1,84 @@
-﻿
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'validador_financiero.dart';
+import 'firebase_conexiones.dart';
 
-class HistorialMensajero extends StatelessWidget {
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'validador_financiero.dart';
+import 'periodos_financieros.dart';
+
+class HistorialMensajero extends StatefulWidget {
   const HistorialMensajero({super.key});
+
+  @override
+  State<HistorialMensajero> createState() => _HistorialMensajeroState();
+}
+
+class _HistorialMensajeroState extends State<HistorialMensajero>
+    with WidgetsBindingObserver {
+  Timer? _temporizador;
+
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _streamServicios;
+
+  String? _diaActual;
+
+  String _obtenerDiaColombia() {
+    final fecha = horaColombia(DateTime.now());
+
+    return '${fecha.year}-${fecha.month}-${fecha.day}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+
+    WidgetsBinding.instance.addObserver(this);
+
+    final usuario = FirebaseConexiones.auth.currentUser;
+
+    if (usuario != null && !usuario.isAnonymous) {
+      _streamServicios = FirebaseConexiones.firestore
+          .collection('solicitudes')
+          .where('mensajeroId', isEqualTo: usuario.uid)
+          .where('estado', isEqualTo: 'entregado')
+          .snapshots();
+    }
+
+    _diaActual = _obtenerDiaColombia();
+
+    _temporizador = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _verificarCambioDeDia(),
+    );
+  }
+
+  void _verificarCambioDeDia() {
+    if (!mounted) return;
+
+    final nuevoDia = _obtenerDiaColombia();
+
+    if (nuevoDia != _diaActual) {
+      setState(() {
+        _diaActual = nuevoDia;
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _verificarCambioDeDia();
+    }
+  }
+
+  @override
+  void dispose() {
+    _temporizador?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   static const Color amarillo = Color(0xFFFFC107);
 
@@ -23,9 +96,7 @@ class HistorialMensajero extends StatelessWidget {
   // HORA DE COLOMBIA
 
   DateTime horaColombia(DateTime fecha) {
-    return fecha.toUtc().subtract(
-      const Duration(hours: 5),
-    );
+    return PeriodosFinancieros.horaColombia(fecha);
   }
 
   // FORMATO DE FECHA
@@ -55,11 +126,7 @@ class HistorialMensajero extends StatelessWidget {
 
   // TARJETA DE GANANCIAS
 
-  Widget tarjetaGanancia(
-    String titulo,
-    num valor,
-    IconData icono,
-  ) {
+  Widget tarjetaGanancia(String titulo, num valor, IconData icono) {
     return Card(
       color: Colors.white,
       child: Padding(
@@ -69,19 +136,18 @@ class HistorialMensajero extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
 
           children: [
-            Icon(
-              icono,
-              color: amarillo,
-              size: 32,
-            ),
+            Icon(icono, color: amarillo, size: 32),
 
             const SizedBox(height: 10),
 
-            Text(
-              titulo,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 13,
+            SizedBox(
+              height: 44,
+              child: Center(
+                child: Text(
+                  titulo,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 13),
+                ),
               ),
             ),
 
@@ -108,10 +174,7 @@ class HistorialMensajero extends StatelessWidget {
 
   // TARJETA DE SERVICIO ENTREGADO
 
-  Widget tarjetaServicio(
-    String servicioId,
-    Map<String, dynamic> datos,
-  ) {
+  Widget tarjetaServicio(String servicioId, Map<String, dynamic> datos) {
     final distancia = datos['distanciaKm'];
 
     return Card(
@@ -127,18 +190,13 @@ class HistorialMensajero extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(
-                  Icons.check_circle,
-                  color: Colors.green,
-                  size: 35,
-                ),
+                const Icon(Icons.check_circle, color: Colors.green, size: 35),
 
                 const SizedBox(width: 10),
 
                 Expanded(
                   child: Column(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.start,
 
                     children: [
                       const Text(
@@ -181,32 +239,24 @@ class HistorialMensajero extends StatelessWidget {
             ListTile(
               contentPadding: EdgeInsets.zero,
 
-              leading: const Icon(
-                Icons.location_on,
-                color: Colors.green,
-              ),
+              leading: const Icon(Icons.location_on, color: Colors.green),
 
               title: const Text('Recogida'),
 
               subtitle: Text(
-                datos['direccionRecogida']?.toString() ??
-                    'No disponible',
+                datos['direccionRecogida']?.toString() ?? 'No disponible',
               ),
             ),
 
             ListTile(
               contentPadding: EdgeInsets.zero,
 
-              leading: const Icon(
-                Icons.flag,
-                color: Colors.red,
-              ),
+              leading: const Icon(Icons.flag, color: Colors.red),
 
               title: const Text('Entrega'),
 
               subtitle: Text(
-                datos['direccionEntrega']?.toString() ??
-                    'No disponible',
+                datos['direccionEntrega']?.toString() ?? 'No disponible',
               ),
             ),
 
@@ -229,10 +279,7 @@ class HistorialMensajero extends StatelessWidget {
             Text(
               'Código: $servicioId',
 
-              style: const TextStyle(
-                fontSize: 12,
-                color: Colors.grey,
-              ),
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
           ],
         ),
@@ -244,7 +291,7 @@ class HistorialMensajero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final usuario = FirebaseAuth.instance.currentUser;
+    final usuario = FirebaseConexiones.auth.currentUser;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF2F2F2),
@@ -256,30 +303,20 @@ class HistorialMensajero extends StatelessWidget {
       ),
 
       body: usuario == null || usuario.isAnonymous
-
-          ? const Center(
-              child: Text('Debes iniciar sesión'),
-            )
-
-          : StreamBuilder<
-              QuerySnapshot<Map<String, dynamic>>>(
-              stream: FirebaseFirestore.instance
-                  .collection('solicitudes')
-                  .where(
-                    'mensajeroId',
-                    isEqualTo: usuario.uid,
-                  )
-                  .where(
-                    'estado',
-                    isEqualTo: 'entregado',
-                  )
-                  .snapshots(),
+          ? const Center(child: Text('Debes iniciar sesión'))
+          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _streamServicios,
 
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        20,
+                        20,
+                        20 + MediaQuery.paddingOf(context).bottom,
+                      ),
 
                       child: SelectableText(
                         'No fue posible cargar el historial.\n'
@@ -291,15 +328,19 @@ class HistorialMensajero extends StatelessWidget {
                   );
                 }
 
-                if (snapshot.connectionState ==
-                    ConnectionState.waiting) {
-                  return const Center(
-                    child: CircularProgressIndicator(),
-                  );
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
                 }
 
+                final instanteActual = DateTime.now();
+
                 final documentos = [
-                  ...?snapshot.data?.docs.where((doc) => ValidadorFinanciero.esServicioValido(doc.data())),
+                  ...?snapshot.data?.docs.where(
+                    (doc) => ValidadorFinanciero.esServicioValido(
+                      doc.data(),
+                      ahora: instanteActual,
+                    ),
+                  ),
                 ];
 
                 // ORDENAR SERVICIOS POR FECHA
@@ -319,240 +360,203 @@ class HistorialMensajero extends StatelessWidget {
                   return tiempoB.compareTo(tiempoA);
                 });
 
-                // CALCULAR PERIODOS EN HORA COLOMBIANA
+                // CALCULAR PERIODOS FINANCIEROS
 
-                final ahora = horaColombia(DateTime.now());
-
-                final inicioHoy = DateTime.utc(
-                  ahora.year,
-                  ahora.month,
-                  ahora.day,
+                final periodos = PeriodosFinancieros.calcular(
+                  documentos.map((documento) => documento.data()),
+                  ahora: instanteActual,
                 );
 
-                final inicioSemana = inicioHoy.subtract(
-                  Duration(days: ahora.weekday - 1),
-                );
+                final gananciasHoy = periodos.hoy;
+                final gananciasSemana = periodos.semana;
+                final gananciasMes = periodos.mes;
+                final gananciasTotal = periodos.acumulado;
 
-                final inicioMes = DateTime.utc(
-                  ahora.year,
-                  ahora.month,
-                  1,
-                );
+                return SafeArea(
+                  top: false,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
 
-                final manana = inicioHoy.add(
-                  const Duration(days: 1),
-                );
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 700),
 
-                num gananciasHoy = 0;
-                num gananciasSemana = 0;
-                num gananciasMes = 0;
-                num gananciasTotal = 0;
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
 
-                // CALCULAR GANANCIAS
+                          children: [
+                            const CircleAvatar(
+                              radius: 40,
+                              backgroundColor: amarillo,
 
-                for (final documento in documentos) {
-                  final datos = documento.data();
-                  final ganancia = obtenerGanancia(datos);
-
-                  gananciasTotal += ganancia;
-
-                  final fechaEntrega = datos['fechaEntrega'];
-
-                  if (fechaEntrega is! Timestamp) {
-                    continue;
-                  }
-
-                  final fecha = horaColombia(
-                    fechaEntrega.toDate(),
-                  );
-
-                  if (fecha.isBefore(manana)) {
-                    if (!fecha.isBefore(inicioHoy)) {
-                      gananciasHoy += ganancia;
-                    }
-
-                    if (!fecha.isBefore(inicioSemana)) {
-                      gananciasSemana += ganancia;
-                    }
-
-                    if (!fecha.isBefore(inicioMes)) {
-                      gananciasMes += ganancia;
-                    }
-                  }
-                }
-
-                return Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: 700,
-                      ),
-
-                      child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.stretch,
-
-                        children: [
-                          const CircleAvatar(
-                            radius: 40,
-                            backgroundColor: amarillo,
-
-                            child: Icon(
-                              Icons.account_balance_wallet,
-                              size: 42,
-                              color: Colors.black,
-                            ),
-                          ),
-
-                          const SizedBox(height: 15),
-
-                          const Text(
-                            'Mis ganancias',
-
-                            textAlign: TextAlign.center,
-
-                            style: TextStyle(
-                              fontSize: 27,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-
-                          const SizedBox(height: 8),
-
-                          const Text(
-                            'Consulta tus ingresos por '
-                            'servicios finalizados.',
-
-                            textAlign: TextAlign.center,
-                          ),
-
-                          const SizedBox(height: 20),
-
-                          GridView.count(
-                            crossAxisCount: 2,
-                            shrinkWrap: true,
-
-                            physics:
-                                const NeverScrollableScrollPhysics(),
-
-                            crossAxisSpacing: 8,
-                            mainAxisSpacing: 8,
-                            childAspectRatio: 1.15,
-
-                            children: [
-                              tarjetaGanancia(
-                                'Ganancias de hoy',
-                                gananciasHoy,
-                                Icons.today,
-                              ),
-
-                              tarjetaGanancia(
-                                'Esta semana',
-                                gananciasSemana,
-                                Icons.date_range,
-                              ),
-
-                              tarjetaGanancia(
-                                'Este mes',
-                                gananciasMes,
-                                Icons.calendar_month,
-                              ),
-
-                              tarjetaGanancia(
-                                'Ganancias acumuladas',
-                                gananciasTotal,
-                                Icons.trending_up,
-                              ),
-                            ],
-                          ),
-
-                          const SizedBox(height: 20),
-
-                          Card(
-                            color: Colors.white,
-
-                            child: ListTile(
-                              contentPadding:
-                                  const EdgeInsets.all(18),
-
-                              leading: const Icon(
-                                Icons.inventory_2,
-                                color: Colors.green,
-                                size: 35,
-                              ),
-
-                              title: const Text(
-                                'Servicios entregados',
-
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-
-                              subtitle: const Text(
-                                'Total de servicios finalizados',
-                              ),
-
-                              trailing: Text(
-                                '${documentos.length}',
-
-                                style: const TextStyle(
-                                  fontSize: 30,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.green,
-                                ),
+                              child: Icon(
+                                Icons.account_balance_wallet,
+                                size: 42,
+                                color: Colors.black,
                               ),
                             ),
-                          ),
 
-                          const SizedBox(height: 25),
+                            const SizedBox(height: 15),
 
-                          const Text(
-                            'Historial de servicios',
+                            const Text(
+                              'Mis ganancias',
 
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
+                              textAlign: TextAlign.center,
+
+                              style: TextStyle(
+                                fontSize: 27,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
 
-                          const SizedBox(height: 15),
+                            const SizedBox(height: 8),
 
-                          if (documentos.isEmpty)
-                            const Card(
-                              child: Padding(
-                                padding: EdgeInsets.all(30),
+                            const Text(
+                              'Consulta tus ingresos por '
+                              'servicios finalizados.',
 
-                                child: Column(
+                              textAlign: TextAlign.center,
+                            ),
+
+                            const SizedBox(height: 20),
+
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final columnas = constraints.maxWidth < 260
+                                    ? 1
+                                    : 2;
+
+                                const espacio = 8.0;
+
+                                final anchoTarjeta =
+                                    (constraints.maxWidth -
+                                        espacio * (columnas - 1)) /
+                                    columnas;
+
+                                return Wrap(
+                                  spacing: espacio,
+                                  runSpacing: espacio,
                                   children: [
-                                    Icon(
-                                      Icons.history,
-                                      size: 55,
-                                      color: Colors.grey,
+                                    SizedBox(
+                                      width: anchoTarjeta,
+                                      child: tarjetaGanancia(
+                                        'Ganancias de hoy',
+                                        gananciasHoy,
+                                        Icons.today,
+                                      ),
                                     ),
-
-                                    SizedBox(height: 15),
-
-                                    Text(
-                                      'Todavía no tienes '
-                                      'servicios entregados.',
-
-                                      textAlign: TextAlign.center,
+                                    SizedBox(
+                                      width: anchoTarjeta,
+                                      child: tarjetaGanancia(
+                                        'Esta semana',
+                                        gananciasSemana,
+                                        Icons.date_range,
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      width: anchoTarjeta,
+                                      child: tarjetaGanancia(
+                                        'Este mes',
+                                        gananciasMes,
+                                        Icons.calendar_month,
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      width: anchoTarjeta,
+                                      child: tarjetaGanancia(
+                                        'Ganancias acumuladas',
+                                        gananciasTotal,
+                                        Icons.trending_up,
+                                      ),
                                     ),
                                   ],
+                                );
+                              },
+                            ),
+
+                            const SizedBox(height: 20),
+
+                            Card(
+                              color: Colors.white,
+
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.all(18),
+
+                                leading: const Icon(
+                                  Icons.inventory_2,
+                                  color: Colors.green,
+                                  size: 35,
+                                ),
+
+                                title: const Text(
+                                  'Servicios entregados',
+
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+
+                                subtitle: const Text(
+                                  'Total de servicios finalizados',
+                                ),
+
+                                trailing: Text(
+                                  '${documentos.length}',
+
+                                  style: const TextStyle(
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.green,
+                                  ),
                                 ),
                               ),
-                            )
-                          else
-                            ...documentos.map(
-                              (documento) => tarjetaServicio(
-                                documento.id,
-                                documento.data(),
+                            ),
+
+                            const SizedBox(height: 25),
+
+                            const Text(
+                              'Historial de servicios',
+
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
-                        ],
+
+                            const SizedBox(height: 15),
+
+                            if (documentos.isEmpty)
+                              const Card(
+                                child: Padding(
+                                  padding: EdgeInsets.all(30),
+
+                                  child: Column(
+                                    children: [
+                                      Icon(
+                                        Icons.history,
+                                        size: 55,
+                                        color: Colors.grey,
+                                      ),
+
+                                      SizedBox(height: 15),
+
+                                      Text(
+                                        'Todavía no tienes '
+                                        'servicios entregados.',
+
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            else
+                              ...documentos.map(
+                                (documento) => tarjetaServicio(
+                                  documento.id,
+                                  documento.data(),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -562,4 +566,3 @@ class HistorialMensajero extends StatelessWidget {
     );
   }
 }
-
