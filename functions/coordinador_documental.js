@@ -1,6 +1,10 @@
 const {HttpsError} = require("firebase-functions/v2/https");
 
 const {
+  verificarEntornoDocumentalOperativo,
+} = require("./entorno_studio70");
+
+const {
   validarDocumento,
 } = require("./documentos_mensajeros");
 
@@ -79,6 +83,7 @@ const {
  */
 function verificarEntornoDocumental(app, db) {
   verificarEntorno(db);
+  verificarEntornoDocumentalOperativo(app, db);
   obtenerBucketPrivado(app);
 }
 

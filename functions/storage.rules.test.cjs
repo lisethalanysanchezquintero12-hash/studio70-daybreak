@@ -15,8 +15,8 @@ const {
   deleteObject,
 } = require("firebase/storage");
 
-const PROJECT = "demo-studio70-restauracion";
-const BUCKET = "gs://demo-studio70-restauracion.appspot.com";
+const PROJECT = "demo-studio70-security";
+const BUCKET = "gs://demo-studio70-security.appspot.com";
 const ADMIN = "0kNQGzNnWnSGykVKbHrvgGTA1KR2";
 
 const UID = "mensajero_prueba_storage";
@@ -62,14 +62,27 @@ function storageUsuario(uid) {
   }).storage(BUCKET);
 }
 
-test("01 - Propietario puede consultar su archivo", async () => {
-  await assertSucceeds(
+test("00 - Contexto privilegiado puede consultar el archivo", async () => {
+  await entorno.withSecurityRulesDisabled(async (contexto) => {
+    const storage = contexto.storage(BUCKET);
+    const metadata = await assertSucceeds(
+      getMetadata(ref(storage, RUTA))
+    );
+
+    require("node:assert/strict").equal(metadata.fullPath, RUTA);
+    require("node:assert/strict").equal(metadata.size, FOTO.length);
+    require("node:assert/strict").equal(metadata.contentType, "image/png");
+  });
+});
+
+test("01 - Propietario no puede consultar directamente su archivo", async () => {
+  await assertFails(
     getMetadata(ref(storageUsuario(UID), RUTA))
   );
 });
 
-test("02 - Administrador puede consultar el archivo", async () => {
-  await assertSucceeds(
+test("02 - Administrador no puede consultar directamente el archivo", async () => {
+  await assertFails(
     getMetadata(ref(storageUsuario(ADMIN), RUTA))
   );
 });

@@ -10,9 +10,48 @@ class FirebaseConexiones {
   static FirebaseApp? _appOperativa;
   static FirebaseStorage? _storagePruebas;
 
+  static FirebaseAuth? _authLocalConfigurada;
+
   static void configurar(FirebaseApp app) {
     _appOperativa = app;
     _storagePruebas = null;
+    _authLocalConfigurada = null;
+  }
+
+  static Future<void> configurarAuthLocal() async {
+    final aplicacion = app;
+
+    if (!_usarEmuladores ||
+        aplicacion.options.projectId != 'demo-studio70-restauracion') {
+      throw StateError('Configuracion Auth local no autorizada.');
+    }
+
+    _authLocalConfigurada = null;
+
+    final instancia = auth;
+
+    await instancia.useAuthEmulator(
+      '127.0.0.1',
+      9199,
+      automaticHostMapping: false,
+    );
+
+    if (!identical(aplicacion, app) || !identical(instancia, auth)) {
+      throw StateError('Instancia Firebase modificada.');
+    }
+
+    _authLocalConfigurada = instancia;
+  }
+
+  static bool get authLocalConfigurada {
+    if (!_usarEmuladores ||
+        _appOperativa == null ||
+        _appOperativa!.options.projectId != 'demo-studio70-restauracion') {
+      return false;
+    }
+
+    return _authLocalConfigurada != null &&
+        identical(_authLocalConfigurada, auth);
   }
 
   static FirebaseApp get app {
@@ -23,6 +62,37 @@ class FirebaseConexiones {
     }
 
     return aplicacion;
+  }
+
+  static const bool _usarEmuladores = bool.fromEnvironment(
+    'USE_EMULATORS',
+    defaultValue: false,
+  );
+
+  static const bool _documentacionProduccion = bool.fromEnvironment(
+    'STUDIO70_DOCUMENTACION_PRODUCCION',
+    defaultValue: false,
+  );
+
+  static bool get entornoDocumentalLocal {
+    return _usarEmuladores &&
+        _appOperativa?.options.projectId == 'demo-studio70-restauracion';
+  }
+
+  static bool get documentacionHabilitada {
+    final proyecto = _appOperativa?.options.projectId;
+
+    if (_usarEmuladores) {
+      return proyecto == 'demo-studio70-restauracion';
+    }
+
+    return _documentacionProduccion && proyecto == 'studio-70-d91e3';
+  }
+
+  static void verificarEntornoDocumental() {
+    if (!documentacionHabilitada) {
+      throw StateError('Entorno documental no autorizado.');
+    }
   }
 
   static FirebaseAuth get auth {

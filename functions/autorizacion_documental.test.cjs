@@ -27,6 +27,7 @@ process.env.FIRESTORE_EMULATOR_HOST =
   "127.0.0.1:8281";
 
 const PROYECTO = "demo-studio70-restauracion";
+const BASE_AISLADA = "autorizacion-" + randomUUID().replace(/-/g, "");
 
 const ACTIVO = "prueba_activo_" + randomUUID();
 const INACTIVO = "prueba_inactivo_" + randomUUID();
@@ -69,9 +70,13 @@ before(async () => {
     projectId: PROYECTO,
   });
 
-  db = getFirestore(app);
+  db = getFirestore(app, BASE_AISLADA);
 
   verificarEntorno(db);
+  assert.equal(db.projectId, PROYECTO);
+  assert.equal(db.databaseId, BASE_AISLADA);
+  assert.equal((await db.listCollections()).length, 0);
+  console.log("Base aislada:", BASE_AISLADA);
 
   const lote = db.batch();
 
@@ -120,6 +125,8 @@ after(async () => {
   try {
     if (db) {
       verificarEntorno(db);
+      assert.equal(db.projectId, PROYECTO);
+      assert.equal(db.databaseId, BASE_AISLADA);
 
       for (const uid of perfiles) {
         await db.collection("mensajeros")
@@ -134,6 +141,8 @@ after(async () => {
         assert.equal(snapshot.exists, false);
       }
 
+      assert.equal((await db.listCollections()).length, 0);
+      console.log("Base aislada vacia:", BASE_AISLADA);
       console.log("Perfiles ficticios eliminados");
     }
   } finally {

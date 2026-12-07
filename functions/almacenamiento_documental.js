@@ -13,18 +13,18 @@ const {
 
 const {
   CONFIGURACION,
-  verificarStorageLocal,
+  verificarStorageOperativo,
 } = require("./entorno_studio70");
 
 const BUCKET_PRUEBAS = CONFIGURACION.bucketLocal;
 
 /**
- * Obtiene exclusivamente el bucket local autorizado.
+ * Obtiene exclusivamente el bucket operativo autorizado.
  * @param {Object} app Aplicacion Firebase Admin.
  * @return {Object} Bucket autorizado.
  */
 function obtenerBucketPrivado(app) {
-  const nombreBucket = verificarStorageLocal(app);
+  const nombreBucket = verificarStorageOperativo(app);
 
   return getStorage(app).bucket(nombreBucket);
 }
@@ -43,11 +43,24 @@ function generacionValida(generacion) {
  * Verifica los metadatos del archivo privado.
  * @param {Object} metadata Metadatos de Storage.
  * @param {Object} registro Registro documental.
+ * @param {string} bucketEsperado Bucket autorizado.
  */
-function verificarMetadata(metadata, registro) {
+function verificarMetadata(
+    metadata,
+    registro,
+    bucketEsperado = BUCKET_PRUEBAS,
+) {
+  if (bucketEsperado !== CONFIGURACION.bucketLocal &&
+      bucketEsperado !== CONFIGURACION.bucketProduccion) {
+    throw new HttpsError(
+        "failed-precondition",
+        "Bucket documental no autorizado.",
+    );
+  }
+
   if (!metadata ||
       metadata.name !== registro.rutaPrivada ||
-      metadata.bucket !== BUCKET_PRUEBAS ||
+      metadata.bucket !== bucketEsperado ||
       metadata.contentType !== registro.formato ||
       Number(metadata.size) !== registro.tamano ||
       !generacionValida(metadata.generation) ||
@@ -195,7 +208,7 @@ async function guardarVersionPreparada(
 
   const [metadata] = await archivo.getMetadata();
 
-  verificarMetadata(metadata, registro);
+  verificarMetadata(metadata, registro, bucket.name);
 
   const registroAlmacenado = {
     ...registro,
@@ -258,7 +271,7 @@ async function leerDocumentoPrivado(app, registro) {
 
   const [metadata] = await archivo.getMetadata();
 
-  verificarMetadata(metadata, registro);
+  verificarMetadata(metadata, registro, bucket.name);
 
   const [contenido] = await archivo.download();
 

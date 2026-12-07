@@ -34,9 +34,7 @@ class _MisDatosPrivadosState extends State<MisDatosPrivados> {
   bool get _sesionValida {
     final usuario = FirebaseConexiones.auth.currentUser;
 
-    return const bool.fromEnvironment('USE_EMULATORS') &&
-        FirebaseConexiones.app.options.projectId ==
-            'demo-studio70-restauracion' &&
+    return FirebaseConexiones.documentacionHabilitada &&
         usuario != null &&
         !usuario.isAnonymous &&
         usuario.uid == widget.uid;

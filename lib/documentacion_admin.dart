@@ -49,15 +49,31 @@ class _DocumentacionAdminState extends State<DocumentacionAdmin> {
   ui.Image? _imagen;
 
   int _generacion = 0;
+  DialogRoute<bool>? _rutaRevision;
+
+  void _cerrarDialogoRevision() {
+    final ruta = _rutaRevision;
+    _rutaRevision = null;
+
+    if (ruta == null) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final navegador = ruta.navigator;
+
+      if (navegador != null && ruta.isActive) {
+        navegador.removeRoute(ruta);
+      }
+    });
+
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
 
   bool get sesionValida {
     final usuario = FirebaseConexiones.auth.currentUser;
 
     return mounted &&
         !_sesionInvalidada &&
-        const bool.fromEnvironment('USE_EMULATORS') &&
-        FirebaseConexiones.app.options.projectId ==
-            'demo-studio70-restauracion' &&
+        FirebaseConexiones.documentacionHabilitada &&
         usuario != null &&
         !usuario.isAnonymous &&
         usuario.uid == adminUid;
@@ -67,22 +83,19 @@ class _DocumentacionAdminState extends State<DocumentacionAdmin> {
   void initState() {
     super.initState();
 
-    _suscripcion = FirebaseConexiones.auth.authStateChanges().listen((usuario) {
-      if (!mounted) return;
-
-      if (usuario == null || usuario.isAnonymous || usuario.uid != adminUid) {
-        _generacion++;
-
-        setState(() {
-          _sesionInvalidada = true;
-          _revisando = false;
-          _documentos = {};
-          _cargando = false;
-          _visualizando = false;
-          _liberarImagen();
-        });
-      }
-    });
+    _suscripcion = FirebaseConexiones.auth.authStateChanges().listen(
+      (usuario) {
+        if (usuario == null ||
+            usuario.isAnonymous ||
+            usuario.uid != adminUid) {
+          _invalidarSesionAdministrativa();
+        }
+      },
+      onError: (Object _) {
+        _invalidarSesionAdministrativa();
+      },
+      onDone: _invalidarSesionAdministrativa,
+    );
 
     consultar();
   }
@@ -96,9 +109,27 @@ class _DocumentacionAdminState extends State<DocumentacionAdmin> {
   @override
   void dispose() {
     _generacion++;
+    _cerrarDialogoRevision();
     _suscripcion?.cancel();
     _liberarImagen();
     super.dispose();
+  }
+
+  void _invalidarSesionAdministrativa() {
+    if (!mounted || _sesionInvalidada) return;
+
+    _generacion++;
+    _cerrarDialogoRevision();
+
+    setState(() {
+      _sesionInvalidada = true;
+      _revisando = false;
+      _documentos = {};
+      _cargando = false;
+      _visualizando = false;
+      _error = null;
+      _liberarImagen();
+    });
   }
 
   bool _consultaEnCurso = false;
@@ -277,10 +308,19 @@ class _DocumentacionAdminState extends State<DocumentacionAdmin> {
 
       final formulario = GlobalKey<FormState>();
 
-      final confirmar = await showDialog<bool>(
+      final navegador = Navigator.of(
+        context,
+        rootNavigator: true,
+      );
+
+      final rutaRevision = DialogRoute<bool>(
         context: context,
         barrierDismissible: false,
         builder: (contextoDialogo) {
+          if (!sesionValida || generacion != _generacion) {
+            return const SizedBox.shrink();
+          }
+
           return AlertDialog(
             title: Text(
               aprobacion ? 'Confirmar aprobacion' : 'Rechazar documento',
@@ -313,7 +353,11 @@ class _DocumentacionAdminState extends State<DocumentacionAdmin> {
                           border: OutlineInputBorder(),
                         ),
                         onChanged: (valor) {
-                          motivo = valor;
+                          if (sesionValida && generacion == _generacion) {
+                            motivo = valor;
+                          } else {
+                            motivo = '';
+                          }
                         },
                         validator: (valor) {
                           final texto = valor ?? '';
@@ -367,7 +411,29 @@ class _DocumentacionAdminState extends State<DocumentacionAdmin> {
         },
       );
 
+      if (!sesionValida || generacion != _generacion) {
+        motivo = '';
+        return;
+      }
+
+      _rutaRevision = rutaRevision;
+
+      bool? confirmar;
+
+      try {
+        confirmar = await navegador.push<bool>(rutaRevision);
+      } finally {
+        if (identical(_rutaRevision, rutaRevision)) {
+          _rutaRevision = null;
+        }
+
+        if (!sesionValida || generacion != _generacion) {
+          motivo = '';
+        }
+      }
+
       if (!sesionValida || generacion != _generacion || confirmar != true) {
+        motivo = '';
         return;
       }
 

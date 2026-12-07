@@ -471,6 +471,18 @@ async function main() {
         null,
     );
 
+    const rechazoAnterior = await revisar(
+        solicitud(
+            anterior,
+            "rechazar",
+            "Documento requiere correccion",
+        ),
+    );
+
+    assert.equal(rechazoAnterior.correcto, true);
+    assert.equal(rechazoAnterior.estado, "rechazado");
+
+
     const reciente = await registrarDocumentoPrivado(
         app,
         db,
@@ -534,7 +546,7 @@ async function main() {
 
     ok("Una sola decision de auditoria consistente");
 
-    await comprobarCuotas(8, 8);
+    await comprobarCuotas(9, 9);
 
     ok("Intentos autorizados fallidos y simultaneos consumen cuota");
 

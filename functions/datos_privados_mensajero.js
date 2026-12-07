@@ -3,7 +3,7 @@
 const {HttpsError} = require("firebase-functions/v2/https");
 
 const {
-  verificarFuncionesLocales,
+  verificarFuncionesOperativas,
 } = require("./entorno_studio70");
 const {FieldValue} = require("firebase-admin/firestore");
 
@@ -22,11 +22,11 @@ const {
 const ADMIN_UID = "0kNQGzNnWnSGykVKbHrvgGTA1KR2";
 
 /**
- * Verifica que las operaciones se ejecuten en pruebas locales.
+ * Verifica que las operaciones se ejecuten en un entorno autorizado.
  * @param {Object} db Instancia de Firestore.
  */
 function verificarEntorno(db) {
-  verificarFuncionesLocales(db);
+  verificarFuncionesOperativas(db);
 }
 
 /**

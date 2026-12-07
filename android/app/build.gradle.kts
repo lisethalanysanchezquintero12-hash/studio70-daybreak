@@ -1,4 +1,5 @@
-﻿import java.util.Properties
+import java.io.File
+import java.util.Properties
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -14,7 +15,7 @@ val localProperties = Properties().apply {
     }
 }
 android {
-    namespace = "com.example.studio70_prueba"
+    namespace = "com.studio70.mensajeria"
     compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
@@ -27,7 +28,7 @@ android {
     defaultConfig {
         multiDexEnabled = true
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.studio70_prueba"
+        applicationId = "com.studio70.mensajeria"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -42,11 +43,26 @@ android {
     localProperties.getProperty("MAPS_API_KEY", "")
     }
 
+    signingConfigs {
+        create("release") {
+            val rutaFirma = System.getenv("STUDIO70_ANDROID_KEYSTORE")
+            val claveFirma = System.getenv("STUDIO70_ANDROID_STORE_PASSWORD")
+
+            if (!rutaFirma.isNullOrBlank() && !claveFirma.isNullOrBlank()) {
+                storeFile = file(rutaFirma)
+                storePassword = claveFirma
+                keyAlias = "studio70-upload"
+                keyPassword = claveFirma
+                storeType = "PKCS12"
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // STUDIO 70: firma privada de lanzamiento.
+            // No se utiliza la firma debug en release.
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
@@ -59,6 +75,46 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// STUDIO 70: impedir empaquetados release sin firma privada.
+val verificarCredencialesReleaseStudio70 = tasks.register(
+    "verificarCredencialesReleaseStudio70"
+) {
+    group = "verification"
+    description = "Verifica las credenciales privadas de lanzamiento."
+
+    doLast {
+        val rutaFirma = System.getenv("STUDIO70_ANDROID_KEYSTORE")
+        val claveFirma = System.getenv("STUDIO70_ANDROID_STORE_PASSWORD")
+
+        if (rutaFirma.isNullOrBlank() || claveFirma.isNullOrBlank()) {
+            throw GradleException(
+                "STUDIO70_RELEASE_BLOQUEADO: faltan credenciales privadas."
+            )
+        }
+
+        if (!File(rutaFirma).isFile) {
+            throw GradleException(
+                "STUDIO70_RELEASE_BLOQUEADO: certificado privado inexistente."
+            )
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name in setOf(
+            "preReleaseBuild",
+            "assembleRelease",
+            "bundleRelease",
+            "packageRelease",
+            "packageReleaseBundle",
+            "signReleaseBundle",
+            "validateSigningRelease"
+        )
+    ) {
+        dependsOn(verificarCredencialesReleaseStudio70)
+    }
 }
 
 dependencies {

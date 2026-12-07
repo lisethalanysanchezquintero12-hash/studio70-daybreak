@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
 
+import 'continuidad_sesion.dart';
 import 'firebase_conexiones.dart';
 
 class ServicioDocumental {
@@ -111,18 +112,7 @@ class ServicioDocumental {
     required Uint8List contenido,
     String? fechaVencimiento,
   }) async {
-    const usarEmuladores = bool.fromEnvironment(
-      'USE_EMULATORS',
-      defaultValue: false,
-    );
-
-    if (!usarEmuladores ||
-        FirebaseConexiones.app.options.projectId !=
-            'demo-studio70-restauracion') {
-      throw StateError(
-        'Servicio documental disponible exclusivamente en pruebas.',
-      );
-    }
+    FirebaseConexiones.verificarEntornoDocumental();
 
     final usuario = FirebaseConexiones.auth.currentUser;
 
@@ -151,76 +141,78 @@ class ServicioDocumental {
       throw ArgumentError('Este documento no requiere vencimiento.');
     }
 
-    final funcion = FirebaseConexiones.funciones.httpsCallable(
-      'subirDocumentoMensajero',
-      options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
-    );
+    final continuidad = await ContinuidadSesion.iniciar();
+    try {
+      if (continuidad.uid != usuario.uid) {
+        throw StateError('La sesion ha cambiado.');
+      }
+      continuidad.verificar();
 
-    final respuesta = await funcion.call({
-      'tipo': tipo,
-      'contenidoBase64': base64Encode(contenido),
-      'fechaVencimiento': fechaVencimiento,
-    });
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'subirDocumentoMensajero',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 90)),
+      );
 
-    if (FirebaseConexiones.auth.currentUser?.uid != uid) {
-      throw StateError('La sesion ha cambiado.');
+      final respuesta = await funcion.call({
+        'tipo': tipo,
+        'contenidoBase64': base64Encode(contenido),
+        'fechaVencimiento': fechaVencimiento,
+      });
+
+      continuidad.verificar();
+
+      if (FirebaseConexiones.auth.currentUser?.uid != uid) {
+        throw StateError('La sesion ha cambiado.');
+      }
+
+      final datos = respuesta.data;
+
+      if (datos is! Map) {
+        throw StateError('Respuesta documental no valida.');
+      }
+
+      final version = datos['versionId'];
+      final tamano = datos['tamano'];
+
+      if (datos['correcto'] != true ||
+          datos['mensajeroId'] != uid ||
+          datos['tipo'] != tipo ||
+          datos['formato'] != 'image/jpeg' ||
+          datos['estado'] != 'pendiente' ||
+          datos['estadoAlmacenamiento'] != 'almacenado' ||
+          datos['requiereVencimiento'] != necesitaFecha ||
+          datos['fechaVencimiento'] != fechaVencimiento ||
+          version is! String ||
+          !RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+          ).hasMatch(version) ||
+          tamano is! int ||
+          tamano <= 0 ||
+          tamano > tamanoMaximo) {
+        throw StateError('No fue posible confirmar el registro documental.');
+      }
+
+      continuidad.verificar();
+      return {
+        'correcto': true,
+        'tipo': tipo,
+        'versionId': version,
+        'formato': 'image/jpeg',
+        'tamano': tamano,
+        'fechaVencimiento': fechaVencimiento,
+        'requiereVencimiento': necesitaFecha,
+        'estado': 'pendiente',
+        'estadoAlmacenamiento': 'almacenado',
+      };
+    } finally {
+      await continuidad.cerrar();
     }
-
-    final datos = respuesta.data;
-
-    if (datos is! Map) {
-      throw StateError('Respuesta documental no valida.');
-    }
-
-    final version = datos['versionId'];
-    final tamano = datos['tamano'];
-
-    if (datos['correcto'] != true ||
-        datos['mensajeroId'] != uid ||
-        datos['tipo'] != tipo ||
-        datos['formato'] != 'image/jpeg' ||
-        datos['estado'] != 'pendiente' ||
-        datos['estadoAlmacenamiento'] != 'almacenado' ||
-        datos['requiereVencimiento'] != necesitaFecha ||
-        datos['fechaVencimiento'] != fechaVencimiento ||
-        version is! String ||
-        !RegExp(
-          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-        ).hasMatch(version) ||
-        tamano is! int ||
-        tamano <= 0 ||
-        tamano > tamanoMaximo) {
-      throw StateError('No fue posible confirmar el registro documental.');
-    }
-
-    return {
-      'correcto': true,
-      'tipo': tipo,
-      'versionId': version,
-      'formato': 'image/jpeg',
-      'tamano': tamano,
-      'fechaVencimiento': fechaVencimiento,
-      'requiereVencimiento': necesitaFecha,
-      'estado': 'pendiente',
-      'estadoAlmacenamiento': 'almacenado',
-    };
   }
 
   static Future<Map<String, Map<String, dynamic>>> consultarDocumentos({
     String? mensajeroId,
   }) async {
-    const usarEmuladores = bool.fromEnvironment(
-      'USE_EMULATORS',
-      defaultValue: false,
-    );
-
-    if (!usarEmuladores ||
-        FirebaseConexiones.app.options.projectId !=
-            'demo-studio70-restauracion') {
-      throw StateError(
-        'Consulta documental disponible exclusivamente en pruebas.',
-      );
-    }
+    FirebaseConexiones.verificarEntornoDocumental();
 
     final usuario = FirebaseConexiones.auth.currentUser;
 
@@ -246,167 +238,180 @@ class ServicioDocumental {
 
     final propietario = mensajeroId ?? uid;
 
-    final funcion = FirebaseConexiones.funciones.httpsCallable(
-      'consultarDocumentosMensajero',
-      options: HttpsCallableOptions(timeout: const Duration(seconds: 40)),
-    );
+    final continuidad = await ContinuidadSesion.iniciar();
+    try {
+      if (continuidad.uid != usuario.uid) {
+        throw StateError('La sesion ha cambiado.');
+      }
+      continuidad.verificar();
 
-    final respuesta = await funcion.call(<String, dynamic>{
-      if (esAdmin) 'mensajeroId': propietario,
-    });
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'consultarDocumentosMensajero',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 40)),
+      );
 
-    final usuarioActual = FirebaseConexiones.auth.currentUser;
+      final respuesta = await funcion.call(<String, dynamic>{
+        if (esAdmin) 'mensajeroId': propietario,
+      });
 
-    if (usuarioActual == null ||
-        usuarioActual.isAnonymous ||
-        usuarioActual.uid != uid) {
-      throw StateError('La sesion ha cambiado.');
-    }
+      continuidad.verificar();
 
-    final datos = respuesta.data;
+      final usuarioActual = FirebaseConexiones.auth.currentUser;
 
-    if (datos is! Map ||
-        datos['correcto'] != true ||
-        datos['mensajeroId'] != propietario ||
-        datos['totalTipos'] != tiposDocumentos.length ||
-        datos['documentos'] is! List) {
-      throw StateError('Respuesta documental no valida.');
-    }
-
-    final lista = datos['documentos'] as List;
-
-    if (lista.length != tiposDocumentos.length) {
-      throw StateError('Respuesta documental incompleta.');
-    }
-
-    final resultado = <String, Map<String, dynamic>>{};
-    final tiposRecibidos = <String>{};
-
-    final patronVersion = RegExp(
-      r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-    );
-
-    for (final documento in lista) {
-      if (documento is! Map) {
-        throw StateError('Documento no valido.');
+      if (usuarioActual == null ||
+          usuarioActual.isAnonymous ||
+          usuarioActual.uid != uid) {
+        throw StateError('La sesion ha cambiado.');
       }
 
-      final tipo = documento['tipo'];
-      final existe = documento['existe'];
+      final datos = respuesta.data;
 
-      if (tipo is! String ||
-          !tiposDocumentos.containsKey(tipo) ||
-          !tiposRecibidos.add(tipo) ||
-          existe is! bool ||
-          documento['requiereVencimiento'] != requiereVencimiento(tipo)) {
-        throw StateError('Tipo documental no valido.');
+      if (datos is! Map ||
+          datos['correcto'] != true ||
+          datos['mensajeroId'] != propietario ||
+          datos['totalTipos'] != tiposDocumentos.length ||
+          datos['documentos'] is! List) {
+        throw StateError('Respuesta documental no valida.');
       }
 
-      if (!existe) {
-        if (!documento.containsKey('motivoRechazo') ||
-            documento['motivoRechazo'] != null ||
-            documento['estado'] != 'sin_documento' ||
-            documento['versionId'] != null ||
-            documento['fechaVencimiento'] != null ||
-            documento['estadoAlmacenamiento'] != null ||
-            documento['formato'] != null ||
-            documento['tamano'] != null ||
-            documento['estadoVencimiento'] != 'sin_documento' ||
-            documento['diasRestantes'] != null ||
-            documento['vigente'] != false ||
-            documento['fechaAlmacenamiento'] != null) {
-          throw StateError('Estado documental inconsistente.');
+      final lista = datos['documentos'] as List;
+
+      if (lista.length != tiposDocumentos.length) {
+        throw StateError('Respuesta documental incompleta.');
+      }
+
+      final resultado = <String, Map<String, dynamic>>{};
+      final tiposRecibidos = <String>{};
+
+      final patronVersion = RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+      );
+
+      for (final documento in lista) {
+        if (documento is! Map) {
+          throw StateError('Documento no valido.');
         }
 
-        continue;
-      }
+        final tipo = documento['tipo'];
+        final existe = documento['existe'];
 
-      final version = documento['versionId'];
-      final estado = documento['estado'];
-      final motivoRechazo = documento['motivoRechazo'];
-
-      if (!documento.containsKey('motivoRechazo')) {
-        throw StateError('Motivo documental no recibido.');
-      }
-
-      if (estado == 'rechazado') {
-        if (motivoRechazo is! String ||
-            motivoRechazo.length < 5 ||
-            motivoRechazo.length > 300 ||
-            motivoRechazo != motivoRechazo.trim() ||
-            RegExp(r'[\x00-\x1F\x7F-\x9F]').hasMatch(motivoRechazo)) {
-          throw StateError('Motivo de rechazo no valido.');
+        if (tipo is! String ||
+            !tiposDocumentos.containsKey(tipo) ||
+            !tiposRecibidos.add(tipo) ||
+            existe is! bool ||
+            documento['requiereVencimiento'] != requiereVencimiento(tipo)) {
+          throw StateError('Tipo documental no valido.');
         }
-      } else if (motivoRechazo != null) {
-        throw StateError('Motivo documental inconsistente.');
-      }
 
-      final formato = documento['formato'];
-      final tamano = documento['tamano'];
-      final vencimiento = documento['fechaVencimiento'];
-      final dias = documento['diasRestantes'];
-      final vigencia = documento['estadoVencimiento'];
-      final vigente = documento['vigente'];
-      final almacenado = documento['fechaAlmacenamiento'];
+        if (!existe) {
+          if (!documento.containsKey('motivoRechazo') ||
+              documento['motivoRechazo'] != null ||
+              documento['estado'] != 'sin_documento' ||
+              documento['versionId'] != null ||
+              documento['fechaVencimiento'] != null ||
+              documento['estadoAlmacenamiento'] != null ||
+              documento['formato'] != null ||
+              documento['tamano'] != null ||
+              documento['estadoVencimiento'] != 'sin_documento' ||
+              documento['diasRestantes'] != null ||
+              documento['vigente'] != false ||
+              documento['fechaAlmacenamiento'] != null) {
+            throw StateError('Estado documental inconsistente.');
+          }
 
-      if (version is! String ||
-          !patronVersion.hasMatch(version) ||
-          !const ['pendiente', 'aprobado', 'rechazado'].contains(estado) ||
-          documento['estadoAlmacenamiento'] != 'almacenado' ||
-          !const [
-            'image/jpeg',
-            'image/png',
-            'application/pdf',
-          ].contains(formato) ||
-          (tipo == 'foto_perfil' && formato == 'application/pdf') ||
-          tamano is! int ||
-          tamano <= 0 ||
-          tamano > tamanoMaximo ||
-          vigencia is! String ||
-          vigente is! bool ||
-          almacenado is! String ||
-          DateTime.tryParse(almacenado) == null) {
-        throw StateError('Registro documental no valido.');
-      }
-
-      if (requiereVencimiento(tipo)) {
-        if (vencimiento is! String ||
-            !fechaValida(vencimiento) ||
-            dias is! int) {
-          throw StateError('Vencimiento documental no valido.');
+          continue;
         }
-      } else {
-        if (vencimiento != null ||
-            dias != null ||
-            vigencia != 'sin_vencimiento') {
-          throw StateError('Vencimiento documental inesperado.');
+
+        final version = documento['versionId'];
+        final estado = documento['estado'];
+        final motivoRechazo = documento['motivoRechazo'];
+
+        if (!documento.containsKey('motivoRechazo')) {
+          throw StateError('Motivo documental no recibido.');
         }
+
+        if (estado == 'rechazado') {
+          if (motivoRechazo is! String ||
+              motivoRechazo.length < 5 ||
+              motivoRechazo.length > 300 ||
+              motivoRechazo != motivoRechazo.trim() ||
+              RegExp(r'[\x00-\x1F\x7F-\x9F]').hasMatch(motivoRechazo)) {
+            throw StateError('Motivo de rechazo no valido.');
+          }
+        } else if (motivoRechazo != null) {
+          throw StateError('Motivo documental inconsistente.');
+        }
+
+        final formato = documento['formato'];
+        final tamano = documento['tamano'];
+        final vencimiento = documento['fechaVencimiento'];
+        final dias = documento['diasRestantes'];
+        final vigencia = documento['estadoVencimiento'];
+        final vigente = documento['vigente'];
+        final almacenado = documento['fechaAlmacenamiento'];
+
+        if (version is! String ||
+            !patronVersion.hasMatch(version) ||
+            !const ['pendiente', 'aprobado', 'rechazado'].contains(estado) ||
+            documento['estadoAlmacenamiento'] != 'almacenado' ||
+            !const [
+              'image/jpeg',
+              'image/png',
+              'application/pdf',
+            ].contains(formato) ||
+            (tipo == 'foto_perfil' && formato == 'application/pdf') ||
+            tamano is! int ||
+            tamano <= 0 ||
+            tamano > tamanoMaximo ||
+            vigencia is! String ||
+            vigente is! bool ||
+            almacenado is! String ||
+            DateTime.tryParse(almacenado) == null) {
+          throw StateError('Registro documental no valido.');
+        }
+
+        if (requiereVencimiento(tipo)) {
+          if (vencimiento is! String ||
+              !fechaValida(vencimiento) ||
+              dias is! int) {
+            throw StateError('Vencimiento documental no valido.');
+          }
+        } else {
+          if (vencimiento != null ||
+              dias != null ||
+              vigencia != 'sin_vencimiento') {
+            throw StateError('Vencimiento documental inesperado.');
+          }
+        }
+
+        resultado[tipo] = {
+          'tipo': tipo,
+          'existe': true,
+          'versionId': version,
+          'estado': estado,
+          'motivoRechazo': motivoRechazo,
+          'estadoAlmacenamiento': 'almacenado',
+          'formato': formato,
+          'tamano': tamano,
+          'requiereVencimiento': requiereVencimiento(tipo),
+          'fechaVencimiento': vencimiento,
+          'estadoVencimiento': vigencia,
+          'diasRestantes': dias,
+          'vigente': vigente,
+          'fechaAlmacenamiento': almacenado,
+        };
       }
 
-      resultado[tipo] = {
-        'tipo': tipo,
-        'existe': true,
-        'versionId': version,
-        'estado': estado,
-        'motivoRechazo': motivoRechazo,
-        'estadoAlmacenamiento': 'almacenado',
-        'formato': formato,
-        'tamano': tamano,
-        'requiereVencimiento': requiereVencimiento(tipo),
-        'fechaVencimiento': vencimiento,
-        'estadoVencimiento': vigencia,
-        'diasRestantes': dias,
-        'vigente': vigente,
-        'fechaAlmacenamiento': almacenado,
-      };
+      if (tiposRecibidos.length != tiposDocumentos.length ||
+          datos['totalEnviados'] != resultado.length) {
+        throw StateError('Resumen documental inconsistente.');
+      }
+
+      continuidad.verificar();
+      return resultado;
+    } finally {
+      await continuidad.cerrar();
     }
-
-    if (tiposRecibidos.length != tiposDocumentos.length ||
-        datos['totalEnviados'] != resultado.length) {
-      throw StateError('Resumen documental inconsistente.');
-    }
-
-    return resultado;
   }
 
   static Future<Map<String, dynamic>> revisarDocumento({
@@ -416,20 +421,9 @@ class ServicioDocumental {
     required String decision,
     String? motivoRechazo,
   }) async {
-    const usarEmuladores = bool.fromEnvironment(
-      'USE_EMULATORS',
-      defaultValue: false,
-    );
-
     const adminUid = '0kNQGzNnWnSGykVKbHrvgGTA1KR2';
 
-    if (!usarEmuladores ||
-        FirebaseConexiones.app.options.projectId !=
-            'demo-studio70-restauracion') {
-      throw StateError(
-        'Revision documental disponible exclusivamente en pruebas.',
-      );
-    }
+    FirebaseConexiones.verificarEntornoDocumental();
 
     final usuario = FirebaseConexiones.auth.currentUser;
 
@@ -474,60 +468,73 @@ class ServicioDocumental {
       }
     }
 
-    final funcion = FirebaseConexiones.funciones.httpsCallable(
-      'revisarDocumentoMensajero',
-      options: HttpsCallableOptions(timeout: const Duration(seconds: 55)),
-    );
+    final continuidad = await ContinuidadSesion.iniciar();
+    try {
+      if (continuidad.uid != usuario.uid) {
+        throw StateError('La sesion ha cambiado.');
+      }
+      continuidad.verificar();
 
-    final respuesta = await funcion.call(<String, dynamic>{
-      'mensajeroId': mensajeroId,
-      'tipo': tipo,
-      'versionId': versionId,
-      'decision': decision,
-      'motivoRechazo': motivoNormalizado,
-    });
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'revisarDocumentoMensajero',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 55)),
+      );
 
-    final usuarioActual = FirebaseConexiones.auth.currentUser;
+      final respuesta = await funcion.call(<String, dynamic>{
+        'mensajeroId': mensajeroId,
+        'tipo': tipo,
+        'versionId': versionId,
+        'decision': decision,
+        'motivoRechazo': motivoNormalizado,
+      });
 
-    if (usuarioActual == null ||
-        usuarioActual.isAnonymous ||
-        usuarioActual.uid != adminUid) {
-      throw StateError('La sesion administrativa ha cambiado.');
+      continuidad.verificar();
+
+      final usuarioActual = FirebaseConexiones.auth.currentUser;
+
+      if (usuarioActual == null ||
+          usuarioActual.isAnonymous ||
+          usuarioActual.uid != adminUid) {
+        throw StateError('La sesion administrativa ha cambiado.');
+      }
+
+      final datos = respuesta.data;
+
+      const camposPermitidos = {
+        'correcto',
+        'mensajeroId',
+        'tipo',
+        'versionId',
+        'estado',
+        'motivoRechazo',
+      };
+
+      final estadoEsperado = decision == 'aprobar' ? 'aprobado' : 'rechazado';
+
+      if (datos is! Map ||
+          datos.length != camposPermitidos.length ||
+          !camposPermitidos.every(datos.containsKey) ||
+          datos['correcto'] != true ||
+          datos['mensajeroId'] != mensajeroId ||
+          datos['tipo'] != tipo ||
+          datos['versionId'] != versionId ||
+          datos['estado'] != estadoEsperado ||
+          datos['motivoRechazo'] != motivoNormalizado) {
+        throw StateError('No fue posible confirmar la revision documental.');
+      }
+
+      continuidad.verificar();
+      return <String, dynamic>{
+        'correcto': true,
+        'mensajeroId': mensajeroId,
+        'tipo': tipo,
+        'versionId': versionId,
+        'estado': estadoEsperado,
+        'motivoRechazo': motivoNormalizado,
+      };
+    } finally {
+      await continuidad.cerrar();
     }
-
-    final datos = respuesta.data;
-
-    const camposPermitidos = {
-      'correcto',
-      'mensajeroId',
-      'tipo',
-      'versionId',
-      'estado',
-      'motivoRechazo',
-    };
-
-    final estadoEsperado = decision == 'aprobar' ? 'aprobado' : 'rechazado';
-
-    if (datos is! Map ||
-        datos.length != camposPermitidos.length ||
-        !camposPermitidos.every(datos.containsKey) ||
-        datos['correcto'] != true ||
-        datos['mensajeroId'] != mensajeroId ||
-        datos['tipo'] != tipo ||
-        datos['versionId'] != versionId ||
-        datos['estado'] != estadoEsperado ||
-        datos['motivoRechazo'] != motivoNormalizado) {
-      throw StateError('No fue posible confirmar la revision documental.');
-    }
-
-    return <String, dynamic>{
-      'correcto': true,
-      'mensajeroId': mensajeroId,
-      'tipo': tipo,
-      'versionId': versionId,
-      'estado': estadoEsperado,
-      'motivoRechazo': motivoNormalizado,
-    };
   }
 
   static String mensajeErrorRevision(Object error) {
@@ -559,18 +566,9 @@ class ServicioDocumental {
     required String tipo,
     required String versionId,
   }) async {
-    const usarEmuladores = bool.fromEnvironment(
-      'USE_EMULATORS',
-      defaultValue: false,
-    );
-
     const adminUid = '0kNQGzNnWnSGykVKbHrvgGTA1KR2';
 
-    if (!usarEmuladores ||
-        FirebaseConexiones.app.options.projectId !=
-            'demo-studio70-restauracion') {
-      throw StateError('Visualizacion disponible exclusivamente en pruebas.');
-    }
+    FirebaseConexiones.verificarEntornoDocumental();
 
     final usuario = FirebaseConexiones.auth.currentUser;
 
@@ -587,112 +585,121 @@ class ServicioDocumental {
       throw ArgumentError('Identificadores documentales no validos.');
     }
 
-    final funcion = FirebaseConexiones.funciones.httpsCallable(
-      'obtenerDocumentoMensajero',
-      options: HttpsCallableOptions(timeout: const Duration(seconds: 55)),
-    );
-
-    final respuesta = await funcion.call({
-      'mensajeroId': mensajeroId,
-      'tipo': tipo,
-      'versionId': versionId,
-    });
-
-    final usuarioActual = FirebaseConexiones.auth.currentUser;
-
-    if (usuarioActual == null ||
-        usuarioActual.isAnonymous ||
-        usuarioActual.uid != adminUid) {
-      throw StateError('La sesion administrativa ha cambiado.');
-    }
-
-    final datos = respuesta.data;
-
-    if (datos is! Map) {
-      throw StateError('Respuesta documental no valida.');
-    }
-
-    const camposPermitidos = {
-      'correcto',
-      'mensajeroId',
-      'tipo',
-      'versionId',
-      'formato',
-      'tamano',
-      'estado',
-      'fechaVencimiento',
-      'contenidoBase64',
-    };
-
-    if (datos.length != camposPermitidos.length ||
-        !camposPermitidos.every(datos.containsKey)) {
-      throw StateError('Respuesta documental inesperada.');
-    }
-
-    final formato = datos['formato'];
-    final tamano = datos['tamano'];
-    final contenido = datos['contenidoBase64'];
-    final estado = datos['estado'];
-    final vencimiento = datos['fechaVencimiento'];
-
-    if (datos['correcto'] != true ||
-        datos['mensajeroId'] != mensajeroId ||
-        datos['tipo'] != tipo ||
-        datos['versionId'] != versionId ||
-        !const ['image/jpeg', 'image/png'].contains(formato) ||
-        !const ['pendiente', 'aprobado', 'rechazado'].contains(estado) ||
-        tamano is! int ||
-        tamano <= 0 ||
-        tamano > tamanoMaximo ||
-        contenido is! String ||
-        contenido.isEmpty ||
-        contenido.length != ((tamano + 2) ~/ 3) * 4) {
-      throw StateError('Contenido documental no valido.');
-    }
-
-    if (requiereVencimiento(tipo)) {
-      if (vencimiento is! String || !fechaValida(vencimiento)) {
-        throw StateError('Vencimiento documental no valido.');
+    final continuidad = await ContinuidadSesion.iniciar();
+    try {
+      if (continuidad.uid != usuario.uid) {
+        throw StateError('La sesion ha cambiado.');
       }
-    } else if (vencimiento != null) {
-      throw StateError('Vencimiento documental inesperado.');
+      continuidad.verificar();
+
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'obtenerDocumentoMensajero',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 55)),
+      );
+
+      final respuesta = await funcion.call({
+        'mensajeroId': mensajeroId,
+        'tipo': tipo,
+        'versionId': versionId,
+      });
+
+      continuidad.verificar();
+
+      final usuarioActual = FirebaseConexiones.auth.currentUser;
+
+      if (usuarioActual == null ||
+          usuarioActual.isAnonymous ||
+          usuarioActual.uid != adminUid) {
+        throw StateError('La sesion administrativa ha cambiado.');
+      }
+
+      final datos = respuesta.data;
+
+      if (datos is! Map) {
+        throw StateError('Respuesta documental no valida.');
+      }
+
+      const camposPermitidos = {
+        'correcto',
+        'mensajeroId',
+        'tipo',
+        'versionId',
+        'formato',
+        'tamano',
+        'estado',
+        'fechaVencimiento',
+        'contenidoBase64',
+      };
+
+      if (datos.length != camposPermitidos.length ||
+          !camposPermitidos.every(datos.containsKey)) {
+        throw StateError('Respuesta documental inesperada.');
+      }
+
+      final formato = datos['formato'];
+      final tamano = datos['tamano'];
+      final contenido = datos['contenidoBase64'];
+      final estado = datos['estado'];
+      final vencimiento = datos['fechaVencimiento'];
+
+      if (datos['correcto'] != true ||
+          datos['mensajeroId'] != mensajeroId ||
+          datos['tipo'] != tipo ||
+          datos['versionId'] != versionId ||
+          !const ['image/jpeg', 'image/png'].contains(formato) ||
+          !const ['pendiente', 'aprobado', 'rechazado'].contains(estado) ||
+          tamano is! int ||
+          tamano <= 0 ||
+          tamano > tamanoMaximo ||
+          contenido is! String ||
+          contenido.isEmpty ||
+          contenido.length != ((tamano + 2) ~/ 3) * 4) {
+        throw StateError('Contenido documental no valido.');
+      }
+
+      if (requiereVencimiento(tipo)) {
+        if (vencimiento is! String || !fechaValida(vencimiento)) {
+          throw StateError('Vencimiento documental no valido.');
+        }
+      } else if (vencimiento != null) {
+        throw StateError('Vencimiento documental inesperado.');
+      }
+
+      final bytes = base64Decode(contenido);
+
+      try {
+        if (bytes.length != tamano ||
+            base64Encode(bytes) != contenido ||
+            !imagenCompatible(bytes)) {
+          throw StateError('Imagen documental inconsistente.');
+        }
+
+        final esJpeg =
+            bytes.length >= 3 &&
+            bytes[0] == 0xFF &&
+            bytes[1] == 0xD8 &&
+            bytes[2] == 0xFF;
+
+        if ((formato == 'image/jpeg' && !esJpeg) ||
+            (formato == 'image/png' && esJpeg)) {
+          throw StateError('Formato documental inconsistente.');
+        }
+
+        continuidad.verificar();
+        return bytes;
+      } catch (_) {
+        bytes.fillRange(0, bytes.length, 0);
+        rethrow;
+      }
+    } finally {
+      await continuidad.cerrar();
     }
-
-    final bytes = base64Decode(contenido);
-
-    if (bytes.length != tamano ||
-        base64Encode(bytes) != contenido ||
-        !imagenCompatible(bytes)) {
-      throw StateError('Imagen documental inconsistente.');
-    }
-
-    final esJpeg =
-        bytes.length >= 3 &&
-        bytes[0] == 0xFF &&
-        bytes[1] == 0xD8 &&
-        bytes[2] == 0xFF;
-
-    if ((formato == 'image/jpeg' && !esJpeg) ||
-        (formato == 'image/png' && esJpeg)) {
-      throw StateError('Formato documental inconsistente.');
-    }
-
-    return bytes;
   }
 
   static Future<Uint8List?> obtenerFotoPerfilMensajero() async {
-    const usarEmuladores = bool.fromEnvironment(
-      'USE_EMULATORS',
-      defaultValue: false,
-    );
-
     const adminUid = '0kNQGzNnWnSGykVKbHrvgGTA1KR2';
 
-    if (!usarEmuladores ||
-        FirebaseConexiones.app.options.projectId !=
-            'demo-studio70-restauracion') {
-      throw StateError('Fotografia disponible exclusivamente en pruebas.');
-    }
+    FirebaseConexiones.verificarEntornoDocumental();
 
     final usuario = FirebaseConexiones.auth.currentUser;
 
@@ -702,114 +709,128 @@ class ServicioDocumental {
 
     final uid = usuario.uid;
 
-    final funcion = FirebaseConexiones.funciones.httpsCallable(
-      'obtenerFotoPerfilMensajero',
-      options: HttpsCallableOptions(timeout: const Duration(seconds: 55)),
-    );
-
-    final respuesta = await funcion.call(<String, dynamic>{});
-
-    final usuarioActual = FirebaseConexiones.auth.currentUser;
-
-    if (usuarioActual == null ||
-        usuarioActual.isAnonymous ||
-        usuarioActual.uid != uid) {
-      throw StateError('La sesion ha cambiado.');
-    }
-
-    final datos = respuesta.data;
-
-    if (datos is! Map ||
-        datos['correcto'] != true ||
-        datos['tipo'] != 'foto_perfil' ||
-        datos['existe'] is! bool) {
-      throw StateError('Respuesta fotografica no valida.');
-    }
-
-    if (datos['existe'] == false) {
-      const camposSinFoto = {'correcto', 'existe', 'tipo'};
-
-      if (datos.length != camposSinFoto.length ||
-          !camposSinFoto.every(datos.containsKey)) {
-        throw StateError('Respuesta fotografica inesperada.');
-      }
-
-      return null;
-    }
-
-    const camposPermitidos = {
-      'correcto',
-      'existe',
-      'tipo',
-      'mensajeroId',
-      'versionId',
-      'formato',
-      'tamano',
-      'estado',
-      'contenidoBase64',
-    };
-
-    if (datos.length != camposPermitidos.length ||
-        !camposPermitidos.every(datos.containsKey)) {
-      throw StateError('Respuesta fotografica incompleta.');
-    }
-
-    final version = datos['versionId'];
-    final formato = datos['formato'];
-    final tamano = datos['tamano'];
-    final estado = datos['estado'];
-    final contenido = datos['contenidoBase64'];
-
-    final patronVersion = RegExp(
-      r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-    );
-
-    if (datos['mensajeroId'] != uid ||
-        version is! String ||
-        !patronVersion.hasMatch(version) ||
-        !const ['image/jpeg', 'image/png'].contains(formato) ||
-        !const ['pendiente', 'aprobado', 'rechazado'].contains(estado) ||
-        tamano is! int ||
-        tamano <= 0 ||
-        tamano > tamanoMaximo ||
-        contenido is! String ||
-        contenido.isEmpty ||
-        contenido.length != ((tamano + 2) ~/ 3) * 4) {
-      throw StateError('Registro fotografico no valido.');
-    }
-
-    final bytes = base64Decode(contenido);
-
+    final continuidad = await ContinuidadSesion.iniciar();
     try {
-      if (bytes.length != tamano ||
-          base64Encode(bytes) != contenido ||
-          !imagenCompatible(bytes)) {
-        throw StateError('Contenido fotografico inconsistente.');
+      if (continuidad.uid != usuario.uid) {
+        throw StateError('La sesion ha cambiado.');
       }
+      continuidad.verificar();
 
-      final esJpeg =
-          bytes.length >= 3 &&
-          bytes[0] == 0xFF &&
-          bytes[1] == 0xD8 &&
-          bytes[2] == 0xFF;
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'obtenerFotoPerfilMensajero',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 55)),
+      );
 
-      if ((formato == 'image/jpeg' && !esJpeg) ||
-          (formato == 'image/png' && esJpeg)) {
-        throw StateError('Formato fotografico inconsistente.');
-      }
+      final respuesta = await funcion.call(<String, dynamic>{});
 
-      final sesionFinal = FirebaseConexiones.auth.currentUser;
+      continuidad.verificar();
 
-      if (sesionFinal == null ||
-          sesionFinal.isAnonymous ||
-          sesionFinal.uid != uid) {
+      final usuarioActual = FirebaseConexiones.auth.currentUser;
+
+      if (usuarioActual == null ||
+          usuarioActual.isAnonymous ||
+          usuarioActual.uid != uid) {
         throw StateError('La sesion ha cambiado.');
       }
 
-      return bytes;
-    } catch (_) {
-      bytes.fillRange(0, bytes.length, 0);
-      rethrow;
+      final datos = respuesta.data;
+
+      if (datos is! Map ||
+          datos['correcto'] != true ||
+          datos['tipo'] != 'foto_perfil' ||
+          datos['existe'] is! bool) {
+        throw StateError('Respuesta fotografica no valida.');
+      }
+
+      if (datos['existe'] == false) {
+        const camposSinFoto = {'correcto', 'existe', 'tipo'};
+
+        if (datos.length != camposSinFoto.length ||
+            !camposSinFoto.every(datos.containsKey)) {
+          throw StateError('Respuesta fotografica inesperada.');
+        }
+
+        continuidad.verificar();
+        return null;
+      }
+
+      const camposPermitidos = {
+        'correcto',
+        'existe',
+        'tipo',
+        'mensajeroId',
+        'versionId',
+        'formato',
+        'tamano',
+        'estado',
+        'contenidoBase64',
+      };
+
+      if (datos.length != camposPermitidos.length ||
+          !camposPermitidos.every(datos.containsKey)) {
+        throw StateError('Respuesta fotografica incompleta.');
+      }
+
+      final version = datos['versionId'];
+      final formato = datos['formato'];
+      final tamano = datos['tamano'];
+      final estado = datos['estado'];
+      final contenido = datos['contenidoBase64'];
+
+      final patronVersion = RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+      );
+
+      if (datos['mensajeroId'] != uid ||
+          version is! String ||
+          !patronVersion.hasMatch(version) ||
+          !const ['image/jpeg', 'image/png'].contains(formato) ||
+          !const ['pendiente', 'aprobado', 'rechazado'].contains(estado) ||
+          tamano is! int ||
+          tamano <= 0 ||
+          tamano > tamanoMaximo ||
+          contenido is! String ||
+          contenido.isEmpty ||
+          contenido.length != ((tamano + 2) ~/ 3) * 4) {
+        throw StateError('Registro fotografico no valido.');
+      }
+
+      final bytes = base64Decode(contenido);
+
+      try {
+        if (bytes.length != tamano ||
+            base64Encode(bytes) != contenido ||
+            !imagenCompatible(bytes)) {
+          throw StateError('Contenido fotografico inconsistente.');
+        }
+
+        final esJpeg =
+            bytes.length >= 3 &&
+            bytes[0] == 0xFF &&
+            bytes[1] == 0xD8 &&
+            bytes[2] == 0xFF;
+
+        if ((formato == 'image/jpeg' && !esJpeg) ||
+            (formato == 'image/png' && esJpeg)) {
+          throw StateError('Formato fotografico inconsistente.');
+        }
+
+        final sesionFinal = FirebaseConexiones.auth.currentUser;
+
+        if (sesionFinal == null ||
+            sesionFinal.isAnonymous ||
+            sesionFinal.uid != uid) {
+          throw StateError('La sesion ha cambiado.');
+        }
+
+        continuidad.verificar();
+        return bytes;
+      } catch (_) {
+        bytes.fillRange(0, bytes.length, 0);
+        rethrow;
+      }
+    } finally {
+      await continuidad.cerrar();
     }
   }
 }

@@ -3,7 +3,7 @@
 const {HttpsError} = require("firebase-functions/v2/https");
 
 const {
-  verificarFirestoreLocal,
+  verificarFirestoreOperativo,
 } = require("./entorno_studio70");
 
 const {
@@ -18,7 +18,7 @@ const {
  * @return {Object} Referencia documental autorizada.
  */
 function referenciaControlRenovacion(db, mensajeroId, tipo) {
-  verificarFirestoreLocal(db);
+  verificarFirestoreOperativo(db);
 
   if (typeof mensajeroId !== "string" ||
       !/^[a-zA-Z0-9_-]{1,128}$/.test(mensajeroId) ||

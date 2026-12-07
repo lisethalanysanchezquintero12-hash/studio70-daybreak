@@ -5,7 +5,7 @@ class FirebaseFcmPruebas {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyBDSfwuhLu9CzNsC31MzBKAAhFxEYs86Xs',
-    appId: '1:542546492068:android:7b4222df28f3ddfb6f4431',
+    appId: '1:542546492068:android:f5c71e6f35ba5d996f4431',
     messagingSenderId: '542546492068',
     projectId: 'studio-70-fcm-pruebas',
   );

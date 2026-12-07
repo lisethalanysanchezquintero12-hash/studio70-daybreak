@@ -475,162 +475,167 @@ class _SolicitarMensajeroState extends State<SolicitarMensajero> {
         ),
         body: AbsorbPointer(
           absorbing: _confirmando || _confirmado,
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 500),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Icon(
-                        Icons.delivery_dining,
-                        size: 80,
-                        color: Colors.amber,
-                      ),
-                      const SizedBox(height: 15),
-                      const Text(
-                        '¿Qué vamos a enviar?',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.bold,
+          child: SafeArea(
+            top: false,
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 500),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Icon(
+                          Icons.delivery_dining,
+                          size: 80,
+                          color: Colors.amber,
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Selecciona las direcciones y '
-                        'conoce el precio de tu envío.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.black54, fontSize: 15),
-                      ),
-                      const SizedBox(height: 30),
-
-                      BuscadorDirecciones(
-                        titulo: 'Dirección de recogida',
-                        ejemplo: 'Escribe la dirección de origen',
-                        icono: Icons.my_location,
-                        onSeleccionada: _cambiarRecogida,
-                      ),
-
-                      BuscadorDirecciones(
-                        titulo: 'Dirección de entrega',
-                        ejemplo: 'Escribe la dirección de destino',
-                        icono: Icons.location_on,
-                        onSeleccionada: _cambiarEntrega,
-                      ),
-
-                      if (_cotizando)
-                        const Padding(
-                          padding: EdgeInsets.all(20),
-                          child: Column(
-                            children: [
-                              CircularProgressIndicator(color: Colors.amber),
-                              SizedBox(height: 12),
-                              Text('Calculando el valor del envío...'),
-                            ],
+                        const SizedBox(height: 15),
+                        const Text(
+                          '¿Qué vamos a enviar?',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Selecciona las direcciones y '
+                          'conoce el precio de tu envío.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.black54, fontSize: 15),
+                        ),
+                        const SizedBox(height: 30),
 
-                      if (_error.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 20),
-                          child: Column(
-                            children: [
-                              Text(
-                                _error,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: Colors.red),
-                              ),
-                              TextButton(
-                                onPressed: _cotizando ? null : _cotizarServicio,
-                                child: const Text('Intentar nuevamente'),
-                              ),
-                            ],
+                        BuscadorDirecciones(
+                          titulo: 'Dirección de recogida',
+                          ejemplo: 'Escribe la dirección de origen',
+                          icono: Icons.my_location,
+                          onSeleccionada: _cambiarRecogida,
+                        ),
+
+                        BuscadorDirecciones(
+                          titulo: 'Dirección de entrega',
+                          ejemplo: 'Escribe la dirección de destino',
+                          icono: Icons.location_on,
+                          onSeleccionada: _cambiarEntrega,
+                        ),
+
+                        if (_cotizando)
+                          const Padding(
+                            padding: EdgeInsets.all(20),
+                            child: Column(
+                              children: [
+                                CircularProgressIndicator(color: Colors.amber),
+                                SizedBox(height: 12),
+                                Text('Calculando el valor del envío...'),
+                              ],
+                            ),
                           ),
-                        ),
 
-                      if (_cotizacion != null &&
-                          _recogida != null &&
-                          _entrega != null)
-                        MapaRecorrido(
-                          origen: _recogida!,
-                          destino: _entrega!,
-                          polyline: _cotizacion!['polyline'] as String? ?? '',
-                        ),
-
-                      _mostrarCotizacion(),
-
-                      campo(
-                        'Nombre del destinatario',
-                        'Nombre completo',
-                        Icons.person,
-                        controller: _nombreController,
-                      ),
-
-                      campo(
-                        'Teléfono de contacto',
-                        'Número de celular',
-                        Icons.phone,
-                        controller: _telefonoController,
-                        teclado: TextInputType.phone,
-                      ),
-
-                      campo(
-                        'Descripción del paquete',
-                        '¿Qué necesitas enviar?',
-                        Icons.inventory_2,
-                        controller: _descripcionController,
-                        lineas: 3,
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      ElevatedButton(
-                        onPressed:
-                            _cotizacion != null &&
-                                !_cotizando &&
-                                !_confirmando &&
-                                !_confirmado
-                            ? _confirmarServicio
-                            : null,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.amber,
-                          foregroundColor: Colors.black,
-                          padding: const EdgeInsets.symmetric(vertical: 18),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: _confirmando
-                            ? const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 3,
-                                      color: Colors.black,
-                                    ),
-                                  ),
-                                  SizedBox(width: 12),
-                                  Text('Confirmando servicio...'),
-                                ],
-                              )
-                            : Text(
-                                _confirmado
-                                    ? 'Servicio confirmado'
-                                    : 'Confirmar servicio',
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
+                        if (_error.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 20),
+                            child: Column(
+                              children: [
+                                Text(
+                                  _error,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: Colors.red),
                                 ),
-                              ),
-                      ),
-                    ],
+                                TextButton(
+                                  onPressed: _cotizando
+                                      ? null
+                                      : _cotizarServicio,
+                                  child: const Text('Intentar nuevamente'),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                        if (_cotizacion != null &&
+                            _recogida != null &&
+                            _entrega != null)
+                          MapaRecorrido(
+                            origen: _recogida!,
+                            destino: _entrega!,
+                            polyline: _cotizacion!['polyline'] as String? ?? '',
+                          ),
+
+                        _mostrarCotizacion(),
+
+                        campo(
+                          'Nombre del destinatario',
+                          'Nombre completo',
+                          Icons.person,
+                          controller: _nombreController,
+                        ),
+
+                        campo(
+                          'Teléfono de contacto',
+                          'Número de celular',
+                          Icons.phone,
+                          controller: _telefonoController,
+                          teclado: TextInputType.phone,
+                        ),
+
+                        campo(
+                          'Descripción del paquete',
+                          '¿Qué necesitas enviar?',
+                          Icons.inventory_2,
+                          controller: _descripcionController,
+                          lineas: 3,
+                        ),
+
+                        const SizedBox(height: 10),
+
+                        ElevatedButton(
+                          onPressed:
+                              _cotizacion != null &&
+                                  !_cotizando &&
+                                  !_confirmando &&
+                                  !_confirmado
+                              ? _confirmarServicio
+                              : null,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.amber,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(vertical: 18),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: _confirmando
+                              ? const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 3,
+                                        color: Colors.black,
+                                      ),
+                                    ),
+                                    SizedBox(width: 12),
+                                    Text('Confirmando servicio...'),
+                                  ],
+                                )
+                              : Text(
+                                  _confirmado
+                                      ? 'Servicio confirmado'
+                                      : 'Confirmar servicio',
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

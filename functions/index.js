@@ -4,6 +4,8 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 
 const {
   verificarFuncionesLocales,
+  verificarFuncionesOperativas,
+  verificarAuthOperativo,
 } = require("./entorno_studio70");
 
 /**
@@ -24,8 +26,27 @@ function entornoLocalAutorizado(firestore) {
     throw error;
   }
 }
+
+/**
+ * Comprueba el entorno operativo sin lanzar errores de entorno.
+ * @param {Object} firestore Instancia Firestore.
+ * @return {boolean} Entorno autorizado.
+ */
+function entornoOperativoAutorizado(firestore) {
+  try {
+    verificarFuncionesOperativas(firestore);
+    return true;
+  } catch (error) {
+    if (error instanceof HttpsError &&
+        error.code === "failed-precondition") {
+      return false;
+    }
+
+    throw error;
+  }
+}
 const {defineSecret} = require("firebase-functions/params");
-const {initializeApp} = require("firebase-admin/app");
+const {initializeApp, getApp} = require("firebase-admin/app");
 const {getAuth} = require("firebase-admin/auth");
 const {
   getFirestore,
@@ -51,7 +72,7 @@ const cedulaHmacKey = defineSecret("CEDULA_HMAC_KEY");
 
 // TARIFAS STUDIO 70
 const TARIFA_MINIMA = 6000;
-const PRECIO_KILOMETRO = 1200;
+const PRECIO_KILOMETRO = 1500;
 const COMISION_EMPRESA = 0.10;
 // VIGENCIA DE LA CONEXION GPS DEL MENSAJERO
 const GPS_VIGENCIA_SEGUNDOS = 90;
@@ -259,7 +280,399 @@ async function controlarConsumo(uid) {
 }
 
 // FUNCION PRINCIPAL DE COTIZACIONES
-exports.cotizarServicio = onCall(
+/**
+ * Identifica exclusivamente el entorno local autorizado.
+ * @return {boolean} Indica si se permite la excepcion local.
+ */
+function esEmuladorAppCheckStudio70() {
+  const proyecto = "demo-studio70-restauracion";
+  const proyectos = [
+    process.env.GCLOUD_PROJECT,
+    process.env.GOOGLE_CLOUD_PROJECT,
+  ].filter((valor) => valor !== undefined);
+
+  return proyectos.length > 0 &&
+    proyectos.every((valor) => valor === proyecto) &&
+    process.env.FUNCTIONS_EMULATOR === "true" &&
+    process.env.FIRESTORE_EMULATOR_HOST === "127.0.0.1:8281" &&
+    process.env.STUDIO70_PRODUCCION_HABILITADA !== "true";
+}
+
+/**
+ * Protege una callable sin sustituir sus permisos existentes.
+ * @param {Object|Function} opciones Configuracion o controlador.
+ * @param {Function} controlador Controlador de la solicitud.
+ * @return {Function} Funcion callable protegida.
+ */
+function onCallProtegidaStudio70(opciones, controlador) {
+  const configuracion = typeof opciones === "function" ?
+    {} : opciones;
+  const ejecutar = typeof opciones === "function" ?
+    opciones : controlador;
+
+  const local = esEmuladorAppCheckStudio70();
+
+  return onCall({
+    ...configuracion,
+    enforceAppCheck: !local,
+  }, async (request, response) => {
+    const {verificarFuncionesOperativas: verificar} =
+      require("./entorno_studio70");
+
+    const entorno = verificar(getFirestore());
+
+    if (entorno === "local") {
+      if (!local || !esEmuladorAppCheckStudio70()) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Entorno operativo no autorizado.",
+        );
+      }
+    } else if (entorno === "produccion") {
+      if (local) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Entorno operativo no autorizado.",
+        );
+      }
+
+      if (!request.app ||
+          typeof request.app.appId !== "string" ||
+          !request.app.appId.trim()) {
+        throw new HttpsError(
+            "unauthenticated",
+            "App Check requerido.",
+        );
+      }
+    } else {
+      throw new HttpsError(
+          "failed-precondition",
+          "Entorno operativo no autorizado.",
+      );
+    }
+
+    return ejecutar(request, response);
+  });
+}
+
+// REGISTRO SEGURO DE CLIENTES
+// REGISTRO SEGURO DE ASPIRANTES MENSAJEROS
+exports.registrarAspiranteMensajero = onCallProtegidaStudio70(
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const uid = request.auth.uid;
+      const token = request.auth.token;
+
+      if (
+        uid === "0kNQGzNnWnSGykVKbHrvgGTA1KR2" ||
+        token.firebase?.sign_in_provider !== "password" ||
+        token.email_verified !== true
+      ) {
+        throw new HttpsError(
+            "permission-denied",
+            "Necesitas una cuenta de correo verificada.",
+        );
+      }
+
+      const datos = request.data;
+
+      if (
+        !datos ||
+        typeof datos !== "object" ||
+        Array.isArray(datos)
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Datos de registro incorrectos.",
+        );
+      }
+
+      const campos = [
+        "nombre",
+        "telefono",
+        "municipio",
+        "tipoVehiculo",
+        "placa",
+      ];
+
+      if (
+        Object.keys(datos).length !== campos.length ||
+        campos.some((campo) =>
+          !Object.prototype.hasOwnProperty.call(datos, campo) ||
+          typeof datos[campo] !== "string")
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Campos de registro incorrectos.",
+        );
+      }
+
+      const nombre = datos.nombre.trim();
+      const telefono = datos.telefono.trim();
+      const municipio = datos.municipio.trim();
+      const tipoVehiculo = datos.tipoVehiculo.trim().toLowerCase();
+      const placa = datos.placa.trim().toUpperCase();
+
+      const textoValido = (valor, minimo, maximo) =>
+        valor.length >= minimo &&
+        valor.length <= maximo &&
+        !/[\u0000-\u001f\u007f]/.test(valor);
+
+      if (
+        !textoValido(nombre, 3, 100) ||
+        !/^3[0-9]{9}$/.test(telefono) ||
+        !textoValido(municipio, 2, 80) ||
+        !["moto", "bicicleta", "carro", "a_pie"].includes(tipoVehiculo)
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Revisa los datos del registro.",
+        );
+      }
+
+      const motorizado = ["moto", "carro"].includes(tipoVehiculo);
+
+      if (
+        (motorizado && !/^[A-Z]{3}[0-9]{2}[A-Z0-9]$/.test(placa)) ||
+        (!motorizado && placa !== "")
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Revisa la placa del vehiculo.",
+        );
+      }
+
+
+      const usuario = await getAuth().getUser(uid);
+
+      if (
+        usuario.disabled ||
+        !usuario.emailVerified ||
+        !usuario.email ||
+        usuario.email !== token.email ||
+        !usuario.providerData.some((p) => p.providerId === "password")
+      ) {
+        throw new HttpsError(
+            "permission-denied",
+            "La cuenta no cumple los requisitos.",
+        );
+      }
+
+      const aspiranteRef = db.collection(
+          "aspirantes_mensajeros",
+      ).doc(uid);
+
+      const clienteRef = db.collection("clientes").doc(uid);
+      const mensajeroRef = db.collection("mensajeros").doc(uid);
+
+      return db.runTransaction(async (transaccion) => {
+        const [aspirante, cliente, mensajero] = await Promise.all([
+          transaccion.get(aspiranteRef),
+          transaccion.get(clienteRef),
+          transaccion.get(mensajeroRef),
+        ]);
+
+        if (cliente.exists || mensajero.exists) {
+          throw new HttpsError(
+              "failed-precondition",
+              "Esta cuenta ya tiene un perfil registrado.",
+          );
+        }
+
+        if (aspirante.exists) {
+          if (
+            aspirante.data().uid !== uid ||
+            aspirante.data().estadoCuenta !== "pendiente"
+          ) {
+            throw new HttpsError(
+                "failed-precondition",
+                "La solicitud ya fue procesada.",
+            );
+          }
+
+          return {
+            exitoso: true,
+            creado: false,
+            estadoCuenta: "pendiente",
+          };
+        }
+
+        const fecha = FieldValue.serverTimestamp();
+
+        transaccion.create(aspiranteRef, {
+          uid,
+          nombre,
+          telefono,
+          correo: usuario.email,
+          municipio,
+          tipoVehiculo,
+          placa,
+          estadoCuenta: "pendiente",
+          activo: false,
+          disponible: false,
+          fechaCreacion: fecha,
+          ultimaActualizacion: fecha,
+        });
+
+        return {
+          exitoso: true,
+          creado: true,
+          estadoCuenta: "pendiente",
+        };
+      });
+    },
+);
+
+exports.registrarCliente = onCallProtegidaStudio70(
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const uid = request.auth.uid;
+      const token = request.auth.token;
+
+      if (uid === "0kNQGzNnWnSGykVKbHrvgGTA1KR2") {
+        throw new HttpsError(
+            "permission-denied",
+            "Cuenta administrativa no autorizada.",
+        );
+      }
+
+      if (
+        token.firebase?.sign_in_provider !== "password" ||
+        token.email_verified !== true
+      ) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Debes verificar tu correo electronico.",
+        );
+      }
+
+      const datos = request.data;
+
+      if (
+        !datos ||
+        typeof datos !== "object" ||
+        Array.isArray(datos) ||
+        Object.keys(datos).some(
+            (clave) => !["nombre", "telefono"].includes(clave),
+        )
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Datos de registro invalidos.",
+        );
+      }
+
+      const nombre = typeof datos.nombre === "string" ?
+        datos.nombre.trim() : "";
+
+      const telefono = typeof datos.telefono === "string" ?
+        datos.telefono.trim() : "";
+
+      const tieneCaracteresControl = Array.from(nombre).some(
+          (caracter) => {
+            const codigo = caracter.charCodeAt(0);
+            return codigo < 32 || codigo === 127;
+          },
+      );
+
+      if (
+        nombre.length < 3 ||
+        nombre.length > 100 ||
+        tieneCaracteresControl ||
+        !/^3[0-9]{9}$/.test(telefono)
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Nombre o telefono invalido.",
+        );
+      }
+
+      const usuario = await getAuth().getUser(uid);
+
+      if (
+        usuario.disabled ||
+        !usuario.emailVerified ||
+        !usuario.email ||
+        usuario.email !== token.email
+      ) {
+        throw new HttpsError(
+            "permission-denied",
+            "Cuenta no autorizada.",
+        );
+      }
+
+      const clienteRef = db.collection("clientes").doc(uid);
+      const mensajeroRef = db.collection("mensajeros").doc(uid);
+
+      return db.runTransaction(async (transaction) => {
+        const mensajero = await transaction.get(mensajeroRef);
+        const cliente = await transaction.get(clienteRef);
+        const aspirante = await transaction.get(
+            db.collection("aspirantes_mensajeros").doc(uid),
+        );
+
+        if (aspirante.exists) {
+          throw new HttpsError(
+              "failed-precondition",
+              "Esta cuenta tiene una solicitud de mensajero.",
+          );
+        }
+
+        if (mensajero.exists) {
+          throw new HttpsError(
+              "permission-denied",
+              "Cuenta de mensajero no autorizada.",
+          );
+        }
+
+        if (cliente.exists) {
+          if (
+            cliente.data().uid !== uid ||
+            cliente.data().activo !== true
+          ) {
+            throw new HttpsError(
+                "permission-denied",
+                "Perfil de cliente no autorizado.",
+            );
+          }
+
+          return {
+            exitoso: true,
+            creado: false,
+          };
+        }
+
+        transaction.create(clienteRef, {
+          uid: uid,
+          nombre: nombre,
+          telefono: telefono,
+          correo: usuario.email,
+          activo: true,
+          fechaCreacion: FieldValue.serverTimestamp(),
+          ultimaActualizacion: FieldValue.serverTimestamp(),
+        });
+
+        return {
+          exitoso: true,
+          creado: true,
+        };
+      });
+    },
+);
+
+exports.cotizarServicio = onCallProtegidaStudio70(
     {
       secrets: [googleRoutesKey, googlePlacesKey],
       timeoutSeconds: 30,
@@ -475,7 +888,7 @@ exports.cotizarServicio = onCall(
     },
 );
 // CONFIRMACION SEGURA DE SERVICIOS
-exports.confirmarServicio = onCall(
+exports.confirmarServicio = onCallProtegidaStudio70(
     {
       timeoutSeconds: 30,
       memory: "256MiB",
@@ -744,7 +1157,7 @@ exports.confirmarServicio = onCall(
 );
 // ACEPTAR SERVICIO - SISTEMA STUDIO 70
 
-exports.aceptarServicio = onCall(
+exports.aceptarServicio = onCallProtegidaStudio70(
     {
       timeoutSeconds: 30,
       memory: "256MiB",
@@ -973,7 +1386,7 @@ exports.aceptarServicio = onCall(
 );
 // ACTUALIZAR ESTADO DEL SERVICIO
 
-exports.actualizarEstadoServicio = onCall(
+exports.actualizarEstadoServicio = onCallProtegidaStudio70(
     {
       timeoutSeconds: 30,
       memory: "256MiB",
@@ -1183,7 +1596,7 @@ exports.actualizarEstadoServicio = onCall(
 );
 /* EDITAR DATOS DEL MENSAJERO */
 
-exports.editarMensajero = onCall(
+exports.editarMensajero = onCallProtegidaStudio70(
     async (request) => {
       if (
         !request.auth ||
@@ -1226,7 +1639,9 @@ exports.editarMensajero = onCall(
         );
       }
 
-      const auth = getAuth();
+      const app = getApp();
+      verificarAuthOperativo(app, db);
+      const auth = getAuth(app);
 
       const referencia = db.collection(
           "mensajeros",
@@ -1351,7 +1766,7 @@ exports.editarMensajero = onCall(
 );
 // CREAR NUEVO MENSAJERO
 
-exports.crearMensajero = onCall(
+exports.crearMensajero = onCallProtegidaStudio70(
     {
       timeoutSeconds: 30,
       memory: "256MiB",
@@ -1396,7 +1811,9 @@ exports.crearMensajero = onCall(
         );
       }
 
-      const auth = getAuth();
+      const app = getApp();
+      verificarAuthOperativo(app, db);
+      const auth = getAuth(app);
 
       let usuarioCreado = null;
       let perfilCreado = false;
@@ -1488,7 +1905,7 @@ exports.crearMensajero = onCall(
 
 // SUSPENDER O REACTIVAR MENSAJERO
 
-exports.cambiarEstadoMensajero = onCall(
+exports.cambiarEstadoMensajero = onCallProtegidaStudio70(
     {
       timeoutSeconds: 30,
       memory: "256MiB",
@@ -1624,7 +2041,7 @@ exports.cambiarEstadoMensajero = onCall(
 );
 // CAMBIO SEGURO DE ESTADO POR ADMINISTRADOR
 
-exports.cambiarEstadoServicioAdmin = onCall(
+exports.cambiarEstadoServicioAdmin = onCallProtegidaStudio70(
     {
       timeoutSeconds: 30,
       memory: "256MiB",
@@ -1942,7 +2359,7 @@ async function controlarConsumoPlaces(uid) {
 // GOOGLE PLACES ANDROID - BUSCAR DIRECCIONES
 // =====================================================
 
-exports.buscarDirecciones = onCall(
+exports.buscarDirecciones = onCallProtegidaStudio70(
     {
       secrets: [googlePlacesKey],
       timeoutSeconds: 20,
@@ -2066,7 +2483,7 @@ exports.buscarDirecciones = onCall(
 // GOOGLE PLACES ANDROID - OBTENER UBICACION
 // =====================================================
 
-exports.obtenerUbicacion = onCall(
+exports.obtenerUbicacion = onCallProtegidaStudio70(
     {
       secrets: [googlePlacesKey],
       timeoutSeconds: 20,
@@ -2138,7 +2555,7 @@ exports.obtenerUbicacion = onCall(
 // REGISTRO SEGURO DE DISPOSITIVOS PARA NOTIFICACIONES
 // ==================================================
 
-exports.registrarDispositivoMensajero = onCall(
+exports.registrarDispositivoMensajero = onCallProtegidaStudio70(
     {
       timeoutSeconds: 30,
       memory: "256MiB",
@@ -2218,7 +2635,7 @@ exports.registrarDispositivoMensajero = onCall(
     },
 );
 
-exports.eliminarDispositivoMensajero = onCall(
+exports.eliminarDispositivoMensajero = onCallProtegidaStudio70(
     {
       timeoutSeconds: 30,
       memory: "256MiB",
@@ -2415,7 +2832,7 @@ exports.notificarNuevoServicioReal = onDocumentCreated(
  * Recibe documentos privados del mensajero autenticado.
  * Disponible exclusivamente en el entorno de pruebas.
  */
-exports.subirDocumentoMensajero = onCall(
+exports.subirDocumentoMensajero = onCallProtegidaStudio70(
     {
       region: "us-central1",
       memory: "512MiB",
@@ -2424,10 +2841,10 @@ exports.subirDocumentoMensajero = onCall(
       concurrency: 1,
     },
     async (request) => {
-      if (!entornoLocalAutorizado(db)) {
+      if (!entornoOperativoAutorizado(db)) {
         throw new HttpsError(
             "failed-precondition",
-            "Funcion disponible exclusivamente en pruebas.",
+            "Entorno operativo no autorizado.",
         );
       }
 
@@ -2461,7 +2878,7 @@ exports.subirDocumentoMensajero = onCall(
 );
 
 
-exports.consultarDocumentosMensajero = onCall(
+exports.consultarDocumentosMensajero = onCallProtegidaStudio70(
     {
       region: "us-central1",
       memory: "256MiB",
@@ -2470,10 +2887,10 @@ exports.consultarDocumentosMensajero = onCall(
       concurrency: 1,
     },
     async (request) => {
-      if (!entornoLocalAutorizado(db)) {
+      if (!entornoOperativoAutorizado(db)) {
         throw new HttpsError(
             "failed-precondition",
-            "Funcion disponible exclusivamente en pruebas.",
+            "Entorno operativo no autorizado.",
         );
       }
 
@@ -2506,7 +2923,7 @@ exports.consultarDocumentosMensajero = onCall(
 
 // Visualizacion privada de documentos del mensajero.
 // Disponible exclusivamente en el entorno de pruebas.
-exports.obtenerDocumentoMensajero = onCall(
+exports.obtenerDocumentoMensajero = onCallProtegidaStudio70(
     {
       region: "us-central1",
       memory: "256MiB",
@@ -2515,10 +2932,10 @@ exports.obtenerDocumentoMensajero = onCall(
       concurrency: 1,
     },
     async (request) => {
-      if (!entornoLocalAutorizado(db)) {
+      if (!entornoOperativoAutorizado(db)) {
         throw new HttpsError(
             "failed-precondition",
-            "Visualizacion disponible exclusivamente en pruebas.",
+            "Entorno operativo no autorizado.",
         );
       }
 
@@ -2556,7 +2973,7 @@ exports.obtenerDocumentoMensajero = onCall(
  * Aprueba o rechaza una version documental.
  * Disponible exclusivamente en el entorno de pruebas.
  */
-exports.revisarDocumentoMensajero = onCall(
+exports.revisarDocumentoMensajero = onCallProtegidaStudio70(
     {
       region: "us-central1",
       memory: "256MiB",
@@ -2565,10 +2982,10 @@ exports.revisarDocumentoMensajero = onCall(
       concurrency: 1,
     },
     async (request) => {
-      if (!entornoLocalAutorizado(db)) {
+      if (!entornoOperativoAutorizado(db)) {
         throw new HttpsError(
             "failed-precondition",
-            "Revision disponible exclusivamente en pruebas.",
+            "Entorno operativo no autorizado.",
         );
       }
 
@@ -2606,7 +3023,7 @@ exports.revisarDocumentoMensajero = onCall(
 // FOTO PRIVADA DEL MENSAJERO - FASE 118
 // ==================================================
 
-exports.obtenerFotoPerfilMensajero = onCall(
+exports.obtenerFotoPerfilMensajero = onCallProtegidaStudio70(
     {
       region: "us-central1",
       memory: "256MiB",
@@ -2615,10 +3032,10 @@ exports.obtenerFotoPerfilMensajero = onCall(
       concurrency: 1,
     },
     async (request) => {
-      if (!entornoLocalAutorizado(db)) {
+      if (!entornoOperativoAutorizado(db)) {
         throw new HttpsError(
             "failed-precondition",
-            "Fotografia disponible exclusivamente en pruebas.",
+            "Entorno operativo no autorizado.",
         );
       }
 
@@ -2654,7 +3071,7 @@ exports.obtenerFotoPerfilMensajero = onCall(
 
 // FASE 118 - DATOS PERSONALES Y VEHICULARES PRIVADOS
 
-exports.guardarDatosPrivadosMensajero = onCall(
+exports.guardarDatosPrivadosMensajero = onCallProtegidaStudio70(
     {
       secrets: [cedulaHmacKey],
       region: "us-central1",
@@ -2664,10 +3081,10 @@ exports.guardarDatosPrivadosMensajero = onCall(
       concurrency: 1,
     },
     async (request) => {
-      if (!entornoLocalAutorizado(db)) {
+      if (!entornoOperativoAutorizado(db)) {
         throw new HttpsError(
             "failed-precondition",
-            "Funcion disponible exclusivamente en pruebas.",
+            "Entorno operativo no autorizado.",
         );
       }
 
@@ -2730,7 +3147,7 @@ exports.guardarDatosPrivadosMensajero = onCall(
     },
 );
 
-exports.consultarDatosPrivadosMensajero = onCall(
+exports.consultarDatosPrivadosMensajero = onCallProtegidaStudio70(
     {
       secrets: [cedulaHmacKey],
       region: "us-central1",
@@ -2740,10 +3157,10 @@ exports.consultarDatosPrivadosMensajero = onCall(
       concurrency: 1,
     },
     async (request) => {
-      if (!entornoLocalAutorizado(db)) {
+      if (!entornoOperativoAutorizado(db)) {
         throw new HttpsError(
             "failed-precondition",
-            "Funcion disponible exclusivamente en pruebas.",
+            "Entorno operativo no autorizado.",
         );
       }
 

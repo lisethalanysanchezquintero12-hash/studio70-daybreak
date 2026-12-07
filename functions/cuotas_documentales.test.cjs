@@ -31,6 +31,7 @@ process.env.FIRESTORE_EMULATOR_HOST =
   "127.0.0.1:8281";
 
 const PROYECTO = "demo-studio70-restauracion";
+const BASE_AISLADA = "cuotas-" + randomUUID().replace(/-/g, "");
 const MIB = 1024 * 1024;
 const FECHA = fechaActualColombia();
 
@@ -66,14 +67,18 @@ async function datos(uid) {
   return snapshot.data();
 }
 
-before(() => {
+before(async () => {
   app = initializeApp({
     projectId: PROYECTO,
   });
 
-  db = getFirestore(app);
+  db = getFirestore(app, BASE_AISLADA);
 
   verificarEntorno(db);
+  assert.equal(db.projectId, PROYECTO);
+  assert.equal(db.databaseId, BASE_AISLADA);
+  assert.equal((await db.listCollections()).length, 0);
+  console.log("Base aislada:", BASE_AISLADA);
 });
 
 after(async () => {
@@ -82,6 +87,8 @@ after(async () => {
   try {
     if (db) {
       verificarEntorno(db);
+      assert.equal(db.projectId, PROYECTO);
+      assert.equal(db.databaseId, BASE_AISLADA);
 
       for (const uid of usuarios) {
         const snapshot = await db
@@ -103,6 +110,8 @@ after(async () => {
         assert.equal(restante.empty, true);
       }
 
+      assert.equal((await db.listCollections()).length, 0);
+      console.log("Base aislada vacia:", BASE_AISLADA);
       console.log("Cuotas ficticias eliminadas");
     }
   } finally {

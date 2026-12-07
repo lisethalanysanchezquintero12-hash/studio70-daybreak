@@ -42,6 +42,40 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
   bool _consultaCorrecta = false;
   bool _existe = false;
   bool _sesionValida = true;
+  bool _consultaEnCurso = false;
+  int _generacion = 0;
+
+  void _cerrarFormulario(bool resultado) {
+    if (!mounted) return;
+
+    final ruta = ModalRoute.of(context);
+
+    if (ruta == null || !ruta.isCurrent) return;
+
+    final navegador = ruta.navigator;
+
+    if (navegador == null) return;
+
+    navegador.pop(resultado);
+  }
+
+  void _cerrarFormularioInvalidado() {
+    if (!mounted) return;
+
+    final ruta = ModalRoute.of(context);
+
+    if (ruta is! DialogRoute<bool>) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final navegador = ruta.navigator;
+
+      if (navegador != null && ruta.isActive) {
+        navegador.removeRoute(ruta);
+      }
+    });
+
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
 
   String? _error;
 
@@ -49,41 +83,59 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
     final usuario = FirebaseConexiones.auth.currentUser;
 
     return _sesionValida &&
-        const bool.fromEnvironment('USE_EMULATORS') &&
-        FirebaseConexiones.app.options.projectId ==
-            'demo-studio70-restauracion' &&
+        FirebaseConexiones.documentacionHabilitada &&
         usuario != null &&
         !usuario.isAnonymous &&
         usuario.uid == _adminUid;
   }
 
-  bool get _ocupado => _cargando || _guardando;
+  bool get _ocupado =>
+      _cargando || _guardando || _consultaEnCurso;
+
+  bool _operacionVigente(int generacion) =>
+      mounted && _autorizado && generacion == _generacion;
 
   @override
   void initState() {
     super.initState();
 
-    _escuchaSesion = FirebaseConexiones.auth.authStateChanges().listen((
-      usuario,
-    ) {
-      if (!mounted) return;
-
-      if (usuario == null || usuario.isAnonymous || usuario.uid != _adminUid) {
-        setState(() {
-          _sesionValida = false;
-          _consultaCorrecta = false;
-          _cargando = false;
-          _guardando = false;
-          _limpiarCampos();
-          _error = 'La sesion ha cambiado.';
-        });
-      }
-    });
+    _escuchaSesion = FirebaseConexiones.auth.authStateChanges().listen(
+      (usuario) {
+        if (usuario == null ||
+            usuario.isAnonymous ||
+            usuario.uid != _adminUid) {
+          _invalidarSesionAdministrativa();
+        }
+      },
+      onError: (Object _) {
+        _invalidarSesionAdministrativa();
+      },
+      onDone: _invalidarSesionAdministrativa,
+    );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(_consultar());
       }
+    });
+  }
+
+  void _invalidarSesionAdministrativa() {
+    if (!mounted || !_sesionValida) return;
+
+    _cerrarFormularioInvalidado();
+
+    _generacion++;
+    _consultaEnCurso = false;
+
+    setState(() {
+      _sesionValida = false;
+      _consultaCorrecta = false;
+      _existe = false;
+      _cargando = false;
+      _guardando = false;
+      _limpiarCampos();
+      _error = 'La sesion ha cambiado.';
     });
   }
 
@@ -98,6 +150,9 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
 
   @override
   void dispose() {
+    _generacion++;
+    _sesionValida = false;
+    _consultaEnCurso = false;
     _escuchaSesion?.cancel();
 
     _cedula.dispose();
@@ -138,7 +193,7 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
   }
 
   Future<void> _consultar() async {
-    if (!mounted || _guardando) return;
+    if (!mounted || _guardando || _consultaEnCurso) return;
 
     if (!_autorizado) {
       setState(() {
@@ -149,6 +204,9 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
       });
       return;
     }
+
+    final generacion = ++_generacion;
+    _consultaEnCurso = true;
 
     setState(() {
       _cargando = true;
@@ -162,7 +220,10 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
         mensajeroId: widget.mensajeroId,
       );
 
-      if (!mounted || !_autorizado) return;
+      if (!_operacionVigente(generacion)) {
+        datos?.clear();
+        return;
+      }
 
       setState(() {
         _existe = datos != null;
@@ -179,7 +240,7 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
         _consultaCorrecta = true;
       });
     } catch (error) {
-      if (!mounted || !_autorizado) return;
+      if (!_operacionVigente(generacion)) return;
 
       setState(() {
         _limpiarCampos();
@@ -187,8 +248,13 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
         _error = _mensajeError(error);
       });
     } finally {
-      if (mounted) {
-        setState(() => _cargando = false);
+      if (_operacionVigente(generacion)) {
+        setState(() {
+          _consultaEnCurso = false;
+          _cargando = false;
+        });
+      } else if (mounted && generacion == _generacion) {
+        _invalidarSesionAdministrativa();
       }
     }
   }
@@ -200,6 +266,8 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
         _form.currentState?.validate() != true) {
       return;
     }
+
+    final generacion = ++_generacion;
 
     setState(() {
       _guardando = true;
@@ -219,13 +287,23 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
         },
       );
 
-      if (!mounted || !_autorizado) return;
+      if (!_operacionVigente(generacion)) {
+        if (mounted && generacion == _generacion) {
+          _invalidarSesionAdministrativa();
+        }
+        return;
+      }
 
       setState(() => _guardando = false);
 
-      Navigator.of(context).pop(true);
+      _cerrarFormulario(true);
     } catch (error) {
-      if (!mounted || !_autorizado) return;
+      if (!_operacionVigente(generacion)) {
+        if (mounted && generacion == _generacion) {
+          _invalidarSesionAdministrativa();
+        }
+        return;
+      }
 
       final requiereConsulta =
           error is! FirebaseFunctionsException ||
@@ -294,6 +372,21 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_autorizado) {
+      return AlertDialog(
+        title: const Text('Acceso restringido'),
+        content: const Text(
+          'La sesion administrativa no esta disponible.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => _cerrarFormulario(false),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      );
+    }
+
     return PopScope(
       canPop: !_guardando,
       child: AlertDialog(
@@ -460,7 +553,7 @@ class _FormularioDatosPrivadosState extends State<FormularioDatosPrivados> {
           TextButton(
             onPressed: _guardando
                 ? null
-                : () => Navigator.of(context).pop(false),
+                : () => _cerrarFormulario(false),
             child: const Text('Cerrar'),
           ),
           ElevatedButton(

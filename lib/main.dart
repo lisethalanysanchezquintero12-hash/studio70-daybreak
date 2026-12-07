@@ -9,7 +9,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firebase_options.dart';
 import 'firebase_conexiones.dart';
 import 'firebase_fcm_pruebas.dart';
-import 'notificaciones_servicio.dart';
 import 'notificaciones_fcm.dart';
 
 import 'package:flutter/services.dart';
@@ -18,8 +17,9 @@ import 'solicitar_mensajero.dart';
 import 'login_admin.dart';
 import 'rastrear_envio.dart';
 import 'login_mensajero.dart';
+import 'registro_mensajero.dart';
+import 'login_cliente.dart';
 import 'panel_mensajero.dart';
-import 'mapa_prueba.dart';
 import 'cotizacion_prueba.dart';
 
 const bool usarEmuladores = bool.fromEnvironment(
@@ -88,11 +88,7 @@ void main() async {
       debugPrint('STUDIO 70: Storage local conectado al puerto 9198');
     }
 
-    await FirebaseConexiones.auth.useAuthEmulator(
-      '127.0.0.1',
-      9199,
-      automaticHostMapping: false,
-    );
+    await FirebaseConexiones.configurarAuthLocal();
 
     FirebaseConexiones.firestore.useFirestoreEmulator(
       '127.0.0.1',
@@ -120,12 +116,26 @@ void main() async {
 
     FirebaseConexiones.configurar(appProduccion);
 
+    if (appProduccion.options.projectId != 'studio-70-d91e3') {
+      throw StateError('Proyecto de produccion incorrecto.');
+    }
+
+    final appCheck = FirebaseAppCheck.instanceFor(app: appProduccion);
+
     if (kIsWeb) {
-      await FirebaseAppCheck.instance.activate(
+      await appCheck.activate(
         providerWeb: ReCaptchaEnterpriseProvider(
           '6Lc5HzguAAAAAIlt6GtmCITteuImB_e6CwDPskBa',
         ),
       );
+    } else if (esAndroid) {
+      await appCheck.activate(
+        providerAndroid: const AndroidPlayIntegrityProvider(),
+      );
+    } else if (defaultTargetPlatform == TargetPlatform.iOS) {
+      await appCheck.activate(providerApple: const AppleAppAttestProvider());
+    } else {
+      throw UnsupportedError('Plataforma sin App Check de produccion.');
     }
 
     debugPrint('STUDIO 70 - MODO PRODUCCION');
@@ -254,94 +264,52 @@ class Inicio extends StatelessWidget {
 
                 const SizedBox(height: 15),
 
-                // BOTON TEMPORAL GOOGLE MAPS
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blue,
-                    foregroundColor: Colors.white,
+                    backgroundColor: Colors.amber,
+                    foregroundColor: Colors.black,
                     minimumSize: const Size(280, 55),
                   ),
                   onPressed: () {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (context) => const MapaPrueba(),
+                        builder: (context) => const LoginCliente(),
                       ),
                     );
                   },
-                  icon: const Icon(Icons.map),
-                  label: const Text('Probar Google Maps'),
+                  icon: const Icon(Icons.person_outline),
+                  label: const Text('Mi cuenta de cliente'),
                 ),
 
                 const SizedBox(height: 15),
 
-                // BOTON TEMPORAL DE COTIZACIONES
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(280, 55),
+                if (usarEmuladores && kDebugMode) ...[
+                  // BOTON TEMPORAL DE COTIZACIONES
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(280, 55),
+                    ),
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const CotizacionPrueba(),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.calculate),
+                    label: const Text('Probar cotización'),
                   ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const CotizacionPrueba(),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.calculate),
-                  label: const Text('Probar cotización'),
-                ),
-
+                ],
                 const SizedBox(height: 30),
 
                 const Text('Tu envío, nuestro compromiso.'),
 
                 const SizedBox(height: 25),
 
-                if (usarEmuladores &&
-                    !kIsWeb &&
-                    defaultTargetPlatform == TargetPlatform.android) ...[
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.amber,
-                      foregroundColor: Colors.black,
-                      minimumSize: const Size(280, 55),
-                    ),
-                    onPressed: () async {
-                      try {
-                        final resultado = await NotificacionesServicio.instancia
-                            .mostrarPrueba();
-
-                        if (!context.mounted) return;
-
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              resultado
-                                  ? 'Notificacion de prueba enviada'
-                                  : 'Verifica el permiso de notificaciones',
-                            ),
-                          ),
-                        );
-                      } catch (e) {
-                        debugPrint('STUDIO 70: Error de notificacion: $e');
-
-                        if (!context.mounted) return;
-
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Error al mostrar la notificacion'),
-                          ),
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.notifications_active),
-                    label: const Text('Probar notificaciones'),
-                  ),
-                  const SizedBox(height: 15),
-                ],
                 if (NotificacionesFcm.instancia.habilitado) ...[
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
@@ -419,6 +387,21 @@ class Inicio extends StatelessWidget {
                   },
                   icon: const Icon(Icons.lock_outline),
                   label: const Text('Acceso administrativo'),
+                ),
+
+                const SizedBox(height: 12),
+
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const RegistroMensajero(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.person_add_alt_1),
+                  label: const Text('Quiero ser mensajero'),
                 ),
 
                 const SizedBox(height: 12),

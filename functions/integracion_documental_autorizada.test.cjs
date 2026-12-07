@@ -15,6 +15,7 @@ const {
 
 const {
   getFirestore,
+  Timestamp,
 } = require("firebase-admin/firestore");
 
 const {
@@ -193,7 +194,7 @@ before(async () => {
     storageBucket: `${PROYECTO}.appspot.com`,
   });
 
-  db = getFirestore(app);
+  db = getFirestore(app, "autorizada-" + randomUUID().replace(/-/g, ""));
 
   verificarEntornoDocumental(app, db);
 
@@ -522,9 +523,39 @@ test("21 - Mensajero inactivo puede renovar documentos", async () => {
   assert.equal(perfil.data().disponible, false);
 });
 
-test("22 - Cinco fotografias permitidas por dia", async () => {
+async function simularRechazo(registro) {
+  await versionRef(registro).update({
+    estado: "rechazado",
+    revisadoPor: ADMIN_UID,
+    fechaRevision: Timestamp.now(),
+    motivoRechazo: "Documento ficticio no legible.",
+  });
+}
+
+test("22 - Cinco versiones mediante correcciones autorizadas", async () => {
+  let anterior = foto;
+
   for (let i = 0; i < 4; i++) {
-    await subir(ACTIVO);
+    await simularRechazo(anterior);
+
+    const datosAntes =
+      (await versionRef(anterior).get()).data();
+
+    const siguiente = await subir(ACTIVO);
+
+    assert.notEqual(
+      siguiente.versionId,
+      anterior.versionId
+    );
+
+    assert.equal(siguiente.estado, "pendiente");
+
+    assert.deepEqual(
+      (await versionRef(anterior).get()).data(),
+      datosAntes
+    );
+
+    anterior = siguiente;
   }
 
   const datos = await cuota(ACTIVO);
@@ -537,7 +568,7 @@ test("22 - Cinco fotografias permitidas por dia", async () => {
   );
 });
 
-test("23 - Sexta fotografia rechazada sin crear archivo", async () => {
+test("23 - Sexta fotografia rechazada por cuota", async () => {
   const antes = await cuota(ACTIVO);
   const cantidad = await cantidadArchivos(ACTIVO);
 
@@ -568,9 +599,25 @@ test("24 - Otro tipo documental sigue disponible", async () => {
 });
 
 test("25 - Solicitudes simultaneas respetan cuota", async () => {
-  for (let i = 0; i < 4; i++) {
-    await subir(OTRO);
+  let anterior = await subir(OTRO);
+
+  for (let i = 0; i < 3; i++) {
+    await simularRechazo(anterior);
+
+    const siguiente = await subir(OTRO);
+
+    assert.notEqual(
+      siguiente.versionId,
+      anterior.versionId
+    );
+
+    anterior = siguiente;
   }
+
+  assert.equal((await cuota(OTRO)).subidas, 4);
+  assert.equal(await cantidadArchivos(OTRO), 4);
+
+  await simularRechazo(anterior);
 
   const resultados = await Promise.allSettled([
     subir(OTRO),

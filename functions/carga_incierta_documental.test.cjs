@@ -158,8 +158,13 @@ test("Proteccion ante cargas documentales inciertas", async (t) => {
         } = require("./coordinador_documental");
 
         const operacion = () => registrarDocumentoPrivado(
-            {},
-            {},
+            {
+              options: {
+                projectId: "demo-studio70-restauracion",
+                storageBucket: "demo-studio70-restauracion.appspot.com",
+              },
+            },
+            {projectId: "demo-studio70-restauracion"},
             uid,
             "foto_perfil",
             contenido,

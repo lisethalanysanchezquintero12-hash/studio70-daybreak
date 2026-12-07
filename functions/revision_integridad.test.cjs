@@ -341,6 +341,18 @@ async function main() {
         null,
     );
 
+    const rechazoAnterior = await revisar(
+        solicitud(
+            anterior,
+            "rechazar",
+            "Documento requiere correccion",
+        ),
+    );
+
+    assert.equal(rechazoAnterior.correcto, true);
+    assert.equal(rechazoAnterior.estado, "rechazado");
+
+
     const reciente = await registrarDocumentoPrivado(
         app,
         db,
@@ -406,6 +418,46 @@ async function main() {
 
     // PRUEBAS ADICIONALES DE INTEGRIDAD
 
+    // Reiniciar exclusivamente las cuotas de esta base
+    // ficticia e independiente para el segundo bloque.
+
+    assert.equal(db.projectId, proyecto);
+    assert.equal(db.databaseId, baseId);
+    assert.notEqual(db.databaseId, "(default)");
+    assert.match(baseId, /^revision-[a-f0-9]{32}$/);
+
+    const cuotaRaiz = db
+        .collection("limites_revision_documental")
+        .doc(ADMIN_UID);
+
+    const cuotasPrevias = await cuotaRaiz
+        .collection("dias")
+        .get();
+
+    const totalPrevio = cuotasPrevias.docs.reduce(
+        (total, documento) =>
+          total + documento.data().total,
+        0,
+    );
+
+    assert.equal(totalPrevio, 9);
+
+    await db.recursiveDelete(cuotaRaiz);
+
+    assert.equal(
+        (await cuotaRaiz.collection("dias").get()).empty,
+        true,
+    );
+
+    assert.equal(
+        (await cuotaRaiz.collection("minutos").get()).empty,
+        true,
+    );
+
+    console.log(
+        "Cuotas ficticias reiniciadas para el segundo bloque",
+    );
+
     async function comprobarSinCambios(ref, anterior) {
       const actual = await ref.get();
 
@@ -428,11 +480,30 @@ async function main() {
         uid,
         "licencia_conduccion",
         imagen,
-        "2000-01-01",
+        "2099-12-31",
     );
 
     const vencidoRef = referencia(vencido);
+
+    // Simular vencimiento posterior en datos ficticios.
+    assert.equal(db.projectId, "demo-studio70-integracion");
+    assert.match(db.databaseId, /^revision-[a-f0-9]{32}$/);
+
+    await vencidoRef.update({
+      fechaVencimiento: "2000-01-01",
+    });
+
     const vencidoAntes = await vencidoRef.get();
+
+    assert.equal(
+        vencidoAntes.data().fechaVencimiento,
+        "2000-01-01",
+    );
+
+    assert.equal(
+        vencidoAntes.data().estado,
+        "pendiente",
+    );
 
     await denegar(
         solicitud(vencido),

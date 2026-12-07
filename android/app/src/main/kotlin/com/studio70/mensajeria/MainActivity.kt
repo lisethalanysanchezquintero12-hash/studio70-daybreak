@@ -1,4 +1,4 @@
-package com.example.studio70_prueba
+package com.studio70.mensajeria
 
 import io.flutter.embedding.android.FlutterActivity
 

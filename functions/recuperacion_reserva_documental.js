@@ -3,6 +3,10 @@
 const {HttpsError} = require("firebase-functions/v2/https");
 
 const {
+  verificarEntornoDocumentalOperativo,
+} = require("./entorno_studio70");
+
+const {
   FieldValue,
 } = require("firebase-admin/firestore");
 
@@ -43,6 +47,7 @@ async function recuperarReservaDocumental(
     identificadores,
 ) {
   verificarEntorno(db);
+  verificarEntornoDocumentalOperativo(app, db);
   obtenerBucketPrivado(app);
 
   if (!identificadores ||

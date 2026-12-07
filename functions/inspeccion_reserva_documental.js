@@ -92,7 +92,7 @@ async function inspeccionarArchivoReservado(app, registro) {
     );
   }
 
-  verificarMetadata(metadata, preliminar);
+  verificarMetadata(metadata, preliminar, bucket.name);
 
   const almacenado = {
     ...preliminar,

@@ -2,6 +2,8 @@ import 'firebase_conexiones.dart';
 
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -23,6 +25,73 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
 
   Timer? _temporizador;
 
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _streamSolicitud;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _streamUbicacion;
+
+  String? _codigoSuscrito;
+  String? _mensajeroSuscrito;
+
+  Stream<DocumentSnapshot<Map<String, dynamic>>> _solicitudActual() {
+    if (_streamSolicitud == null || _codigoSuscrito != widget.codigo) {
+      _codigoSuscrito = widget.codigo;
+      _streamUbicacion = null;
+      _mensajeroSuscrito = null;
+
+      _streamSolicitud = _db
+          .collection('solicitudes')
+          .doc(widget.codigo)
+          .snapshots(includeMetadataChanges: true);
+    }
+
+    return _streamSolicitud!;
+  }
+
+  Stream<DocumentSnapshot<Map<String, dynamic>>> _ubicacionActual(
+    String mensajeroId,
+  ) {
+    if (_streamUbicacion == null || _mensajeroSuscrito != mensajeroId) {
+      _mensajeroSuscrito = mensajeroId;
+
+      _streamUbicacion = _db
+          .collection('ubicaciones_mensajeros')
+          .doc(mensajeroId)
+          .snapshots(includeMetadataChanges: true);
+    }
+
+    return _streamUbicacion!;
+  }
+
+  StreamSubscription<User?>? _suscripcionSesion;
+  FirebaseAuth? _authSesion;
+  String? _uidSesion;
+  bool _sesionValida = false;
+  bool _sesionInvalidada = false;
+
+  bool _sesionVigente(String uid) {
+    return mounted &&
+        !_sesionInvalidada &&
+        _sesionValida &&
+        _uidSesion == uid &&
+        identical(_authSesion, FirebaseConexiones.auth) &&
+        _authSesion?.currentUser?.uid == uid;
+  }
+
+  void _invalidarSesion() {
+    if (!mounted || _sesionInvalidada) return;
+
+    setState(() {
+      _sesionInvalidada = true;
+      _temporizador?.cancel();
+      _streamSolicitud = null;
+      _streamUbicacion = null;
+      _codigoSuscrito = null;
+      _mensajeroSuscrito = null;
+      _sesionValida = false;
+      _centradoInicial = false;
+      _controladorMapa = null;
+    });
+  }
+
   bool _centradoInicial = false;
 
   final Color _amarillo = const Color(0xFFFFC107);
@@ -30,6 +99,35 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
   @override
   void initState() {
     super.initState();
+
+    final auth = FirebaseConexiones.auth;
+    _authSesion = auth;
+    _uidSesion = auth.currentUser?.uid;
+
+    _suscripcionSesion = auth.authStateChanges().listen(
+      (usuario) {
+        if (!mounted || _sesionInvalidada) return;
+
+        if (_uidSesion == null ||
+            usuario == null ||
+            usuario.uid != _uidSesion ||
+            !identical(auth, FirebaseConexiones.auth) ||
+            auth.currentUser?.uid != _uidSesion) {
+          _invalidarSesion();
+          return;
+        }
+
+        if (!_sesionValida) {
+          setState(() {
+            _sesionValida = true;
+          });
+        }
+      },
+      onError: (Object error) {
+        _invalidarSesion();
+      },
+      onDone: _invalidarSesion,
+    );
 
     _temporizador = Timer.periodic(const Duration(seconds: 5), (_) {
       if (mounted) {
@@ -40,6 +138,9 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
 
   @override
   void dispose() {
+    _sesionInvalidada = true;
+    _sesionValida = false;
+    _suscripcionSesion?.cancel();
     _temporizador?.cancel();
     _controladorMapa?.dispose();
     super.dispose();
@@ -72,7 +173,16 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
     return ['asignado', 'recogido', 'en_camino'].contains(estado);
   }
 
-  Widget mostrarMapa(String mensajeroId, Map<String, dynamic> datos) {
+  Widget mostrarMapa(
+    String mensajeroId,
+    Map<String, dynamic> datos,
+    String uid,
+  ) {
+    if (!_sesionVigente(uid)) {
+      return const SizedBox.shrink();
+    }
+
+    final codigoMapa = widget.codigo;
     final latitud = datos['latitud'];
     final longitud = datos['longitud'];
     final actualizacion = datos['ultimaActualizacion'];
@@ -145,6 +255,11 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
               initialCameraPosition: CameraPosition(target: posicion, zoom: 15),
 
               onMapCreated: (controlador) {
+                if (!_sesionVigente(uid) ||
+                    widget.codigo != codigoMapa ||
+                    _mensajeroSuscrito != mensajeroId) {
+                  return;
+                }
                 _controladorMapa = controlador;
 
                 if (!_centradoInicial) {
@@ -184,6 +299,12 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
               ),
 
               onPressed: () {
+                if (!_sesionVigente(uid) ||
+                    widget.codigo != codigoMapa ||
+                    _mensajeroSuscrito != mensajeroId) {
+                  return;
+                }
+
                 _controladorMapa?.animateCamera(
                   CameraUpdate.newLatLngZoom(posicion, 16),
                 );
@@ -209,16 +330,20 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
     );
   }
 
-  Widget consultarUbicacion(String mensajeroId) {
+  Widget consultarUbicacion(String mensajeroId, String uid) {
+    if (!_sesionVigente(uid)) {
+      return const SizedBox.shrink();
+    }
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      key: ValueKey(mensajeroId),
+      key: ValueKey("$uid/${widget.codigo}/$mensajeroId"),
 
-      stream: _db
-          .collection('ubicaciones_mensajeros')
-          .doc(mensajeroId)
-          .snapshots(),
+      stream: _ubicacionActual(mensajeroId),
 
       builder: (context, snapshot) {
+        if (!_sesionVigente(uid)) {
+          return const SizedBox.shrink();
+        }
+
         if (snapshot.hasError) {
           return mensaje(
             'Ubicación temporalmente no disponible.',
@@ -247,7 +372,12 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
           return mensaje('Ubicación no disponible.');
         }
 
-        return mostrarMapa(mensajeroId, datos);
+        if (snapshot.data!.metadata.isFromCache ||
+            snapshot.data!.metadata.hasPendingWrites) {
+          return mensaje('Esperando ubicación GPS verificada.');
+        }
+
+        return mostrarMapa(mensajeroId, datos, uid);
       },
     );
   }
@@ -256,16 +386,20 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
   Widget build(BuildContext context) {
     final usuario = FirebaseConexiones.auth.currentUser;
 
-    if (usuario == null) {
+    if (usuario == null || !_sesionVigente(usuario.uid)) {
       return mensaje('No tienes una sesión activa.', icono: Icons.lock_outline);
     }
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      key: ValueKey(widget.codigo),
+      key: ValueKey("${usuario.uid}/${widget.codigo}"),
 
-      stream: _db.collection('solicitudes').doc(widget.codigo).snapshots(),
+      stream: _solicitudActual(),
 
       builder: (context, snapshot) {
+        if (!_sesionVigente(usuario.uid)) {
+          return const SizedBox.shrink();
+        }
+
         if (snapshot.hasError) {
           return mensaje(
             'El mapa GPS está disponible únicamente '
@@ -289,6 +423,11 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
 
         if (datos == null) {
           return const SizedBox.shrink();
+        }
+
+        if (snapshot.data!.metadata.isFromCache ||
+            snapshot.data!.metadata.hasPendingWrites) {
+          return mensaje('Esperando autorización del servidor.');
         }
 
         if (datos['usuarioId'] != usuario.uid) {
@@ -317,7 +456,7 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
           );
         }
 
-        return consultarUbicacion(mensajeroId);
+        return consultarUbicacion(mensajeroId, usuario.uid);
       },
     );
   }

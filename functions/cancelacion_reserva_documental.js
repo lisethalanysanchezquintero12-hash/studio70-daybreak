@@ -3,6 +3,10 @@
 const {HttpsError} = require("firebase-functions/v2/https");
 
 const {
+  verificarEntornoDocumentalOperativo,
+} = require("./entorno_studio70");
+
+const {
   verificarEntorno,
   referenciaVersion,
 } = require("./reservas_documentales");
@@ -38,6 +42,7 @@ async function cancelarReservaAusente(
     identificadores,
 ) {
   verificarEntorno(db);
+  verificarEntornoDocumentalOperativo(app, db);
   obtenerBucketPrivado(app);
 
   if (!identificadores ||

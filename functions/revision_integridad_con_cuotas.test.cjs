@@ -341,6 +341,18 @@ async function main() {
         null,
     );
 
+    const rechazoAnterior = await revisar(
+        solicitud(
+            anterior,
+            "rechazar",
+            "Documento requiere correccion",
+        ),
+    );
+
+    assert.equal(rechazoAnterior.correcto, true);
+    assert.equal(rechazoAnterior.estado, "rechazado");
+
+
     const reciente = await registrarDocumentoPrivado(
         app,
         db,
@@ -428,7 +440,7 @@ async function main() {
         0,
     );
 
-    assert.equal(totalPrevio, 8);
+    assert.equal(totalPrevio, 9);
 
     await db.recursiveDelete(cuotaRaiz);
 
@@ -468,11 +480,30 @@ async function main() {
         uid,
         "licencia_conduccion",
         imagen,
-        "2000-01-01",
+        "2099-12-31",
     );
 
     const vencidoRef = referencia(vencido);
+
+    // Simular vencimiento posterior en datos ficticios.
+    assert.equal(db.projectId, "demo-studio70-integracion");
+    assert.match(db.databaseId, /^revision-[a-f0-9]{32}$/);
+
+    await vencidoRef.update({
+      fechaVencimiento: "2000-01-01",
+    });
+
     const vencidoAntes = await vencidoRef.get();
+
+    assert.equal(
+        vencidoAntes.data().fechaVencimiento,
+        "2000-01-01",
+    );
+
+    assert.equal(
+        vencidoAntes.data().estado,
+        "pendiente",
+    );
 
     await denegar(
         solicitud(vencido),

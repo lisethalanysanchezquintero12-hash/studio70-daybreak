@@ -1,6 +1,9 @@
 const {test, before, after} = require("node:test");
 const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
+const sharp = require("sharp");
+const {PDFDocument} = require("pdf-lib");
+const {ADMIN_UID} = require("./autorizacion_documental");
 
 const {
   initializeApp,
@@ -47,16 +50,19 @@ process.env.STORAGE_EMULATOR_HOST =
 process.env.FIREBASE_STORAGE_EMULATOR_HOST =
   "127.0.0.1:9198";
 
-const UID = "prueba_integracion_" + randomUUID();
+const BASE = "coordinador-" + randomUUID().replace(/-/g, "");
+const UID = "prueba_coordinador_" + randomUUID();
+const USUARIOS = new Set([UID]);
 
-const FOTO = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=",
-  "base64"
-);
+function nuevoUsuario() {
+  const uid = "prueba_coordinador_" + randomUUID();
+  USUARIOS.add(uid);
+  return uid;
+}
 
-const PDF = Buffer.from(
-  "%PDF-1.7\nDocumento ficticio\n%%EOF"
-);
+let FOTO;
+let PDF;
+let anteriorRechazado;
 
 const TIPOS = [
   "foto_perfil",
@@ -122,13 +128,27 @@ async function contarArchivos() {
   return archivos.length;
 }
 
-before(() => {
+before(async () => {
+  FOTO = await sharp({
+    create: {
+      width: 800,
+      height: 600,
+      channels: 3,
+      background: "#ffffff",
+    },
+  }).png().toBuffer();
+
+  const pdf = await PDFDocument.create();
+  pdf.addPage([595, 842])
+    .drawText("STUDIO 70 - DOCUMENTO FICTICIO");
+
+  PDF = Buffer.from(await pdf.save());
   app = initializeApp({
     projectId: PROYECTO,
     storageBucket: BUCKET,
   });
 
-  db = getFirestore(app);
+  db = getFirestore(app, BASE);
 
   verificarEntornoDocumental(app, db);
 
@@ -142,37 +162,52 @@ after(async () => {
     if (db && bucket) {
       verificarEntornoDocumental(app, db);
 
-      const [archivos] = await bucket.getFiles({
-        prefix: `documentos_privados/${UID}/`,
-      });
+      assert.equal(db.databaseId, BASE);
+      assert.ok(BASE.startsWith("coordinador-"));
 
-      for (const archivo of archivos) {
-        await archivo.delete({
-          ignoreNotFound: true,
+      for (const uid of USUARIOS) {
+        assert.ok(/^prueba_coordinador_[0-9a-f-]{36}$/.test(uid));
+
+        const prefijo = `documentos_privados/${uid}/`;
+        const [archivos] = await bucket.getFiles({
+          prefix: prefijo,
         });
-      }
 
-      for (const tipo of TIPOS) {
-        const snapshot = await db
-          .collection("documentacion_mensajeros")
-          .doc(UID)
-          .collection("documentos")
-          .doc(tipo)
-          .collection("versiones")
-          .get();
-
-        for (const documento of snapshot.docs) {
-          await documento.ref.delete();
+        for (const archivo of archivos) {
+          assert.ok(archivo.name.startsWith(prefijo));
+          await archivo.delete({ignoreNotFound: true});
         }
+
+        const ref = db.collection("documentacion_mensajeros")
+          .doc(uid);
+
+        await db.recursiveDelete(ref);
+
+        assert.equal((await ref.get()).exists, false);
+        assert.equal((await ref.listCollections()).length, 0);
+
+        const [restantes] = await bucket.getFiles({
+          prefix: prefijo,
+        });
+
+        assert.equal(restantes.length, 0);
       }
 
-      assert.equal(await contarArchivos(), 0);
-      assert.equal(await contarRegistros(), 0);
+      assert.equal((await db.listCollections()).length, 0);
 
-      console.log("Archivos y registros ficticios eliminados");
+      console.log("Base aislada: " + BASE);
+      console.log("Usuarios ficticios: " + USUARIOS.size);
+      console.log("Datos y archivos ficticios eliminados");
     }
   } finally {
-    await deleteApp(app);
+    if (FOTO) FOTO.fill(0);
+    if (PDF) PDF.fill(0);
+
+    try {
+      if (db) await db.terminate();
+    } finally {
+      await deleteApp(app);
+    }
   }
 });
 
@@ -291,12 +326,12 @@ test("09 - Acceso publico bloqueado", async () => {
 
 test("10 - Registrar SOAT completo", async () => {
   soat = await registrarDocumentoPrivado(
-    app, db, UID, "soat", PDF, "2027-12-04"
+    app, db, UID, "soat", PDF, "2030-12-31"
   );
 
   assert.equal(soat.estadoAlmacenamiento, "almacenado");
   assert.equal(soat.estado, "pendiente");
-  assert.equal(soat.fechaVencimiento, "2027-12-04");
+  assert.equal(soat.fechaVencimiento, "2030-12-31");
   assert.equal(soat.requiereVencimiento, true);
 });
 
@@ -308,9 +343,20 @@ test("11 - Recuperar SOAT registrado", async () => {
   assert.deepEqual(resultado.contenido, PDF);
 });
 
-test("12 - Registrar segunda version independiente", async () => {
+test("12 - Registrar segunda version tras rechazo", async () => {
+  const ref = referenciaVersion(db, identificadores(soat));
+
+  await ref.update({
+    estado: "rechazado",
+    revisadoPor: ADMIN_UID,
+    fechaRevision: Timestamp.now(),
+    motivoRechazo: "Documento ficticio no legible.",
+  });
+
+  anteriorRechazado = (await ref.get()).data();
+
   segundaVersion = await registrarDocumentoPrivado(
-    app, db, UID, "soat", PDF, "2028-12-04"
+    app, db, UID, "soat", PDF, "2031-12-31"
   );
 
   assert.notEqual(
@@ -330,12 +376,13 @@ test("13 - Version anterior permanece intacta", async () => {
 
   const datos = await consultar(soat);
 
-  assert.equal(datos.fechaVencimiento, "2027-12-04");
+  assert.equal(datos.fechaVencimiento, "2030-12-31");
+  assert.deepEqual(datos, anteriorRechazado);
 });
 
 test("14 - Documento inexistente rechazado", async () => {
   const registro = prepararRegistroDocumento(
-    UID, "soat", PDF, "2027-12-04"
+    UID, "soat", PDF, "2030-12-31"
   );
 
   await assert.rejects(
@@ -348,7 +395,7 @@ test("14 - Documento inexistente rechazado", async () => {
 
 test("15 - Reserva sin almacenamiento no recuperable", async () => {
   const registro = prepararRegistroDocumento(
-    UID, "soat", PDF, "2027-12-04"
+    nuevoUsuario(), "soat", PDF, "2030-12-31"
   );
 
   await reservarVersionDocumental(db, registro);
@@ -363,7 +410,7 @@ test("15 - Reserva sin almacenamiento no recuperable", async () => {
 
 test("16 - Reserva fallida no recuperable", async () => {
   const registro = prepararRegistroDocumento(
-    UID, "soat", PDF, "2027-12-04"
+    nuevoUsuario(), "soat", PDF, "2030-12-31"
   );
 
   await reservarVersionDocumental(db, registro);
@@ -420,7 +467,7 @@ test("19 - SOAT sin vencimiento no crea registros ni objetos", async () => {
 
 test("20 - Ruta existente rechazada por nuestro modulo", async () => {
   const registro = prepararRegistroDocumento(
-    UID, "foto_perfil", FOTO, null
+    nuevoUsuario(), "foto_perfil", FOTO, null
   );
 
   await reservarVersionDocumental(db, registro);
@@ -452,37 +499,57 @@ test("20 - Ruta existente rechazada por nuestro modulo", async () => {
   assert.deepEqual(contenido, FOTO);
 });
 
-test("21 - Dos registros simultaneos crean versiones independientes", async () => {
-  const resultados = await Promise.all([
+test("21 - Cargas simultaneas bloquean duplicados", async () => {
+  const uid = nuevoUsuario();
+
+  const resultados = await Promise.allSettled([
     registrarDocumentoPrivado(
-      app, db, UID, "soat", PDF, "2027-12-04"
+      app, db, uid, "soat", PDF, "2030-12-31"
     ),
     registrarDocumentoPrivado(
-      app, db, UID, "soat", PDF, "2027-12-04"
+      app, db, uid, "soat", PDF, "2030-12-31"
     ),
   ]);
 
-  assert.notEqual(
-    resultados[0].versionId,
-    resultados[1].versionId
+  const exitos = resultados.filter(
+    r => r.status === "fulfilled"
   );
 
-  for (const resultado of resultados) {
-    const datos = await consultar(resultado);
+  const errores = resultados.filter(
+    r => r.status === "rejected"
+  );
 
-    assert.equal(datos.estadoAlmacenamiento, "almacenado");
+  assert.equal(exitos.length, 1);
+  assert.equal(errores.length, 1);
+  assert.equal(errores[0].reason.code, "failed-precondition");
 
-    const recuperado = await recuperarDocumentoRegistrado(
-      app, db, identificadores(resultado)
-    );
+  const resultado = exitos[0].value;
+  const datos = await consultar(resultado);
 
-    assert.deepEqual(recuperado.contenido, PDF);
-  }
+  assert.equal(datos.estadoAlmacenamiento, "almacenado");
+
+  const recuperado = await recuperarDocumentoRegistrado(
+    app, db, identificadores(resultado)
+  );
+
+  assert.deepEqual(recuperado.contenido, PDF);
+
+  const versiones = await referenciaVersion(
+    db, identificadores(resultado)
+  ).parent.get();
+
+  assert.equal(versiones.size, 1);
+
+  const [archivos] = await bucket.getFiles({
+    prefix: `documentos_privados/${uid}/`,
+  });
+
+  assert.equal(archivos.length, 1);
 });
 
 test("22 - Huella manipulada en Firestore detectada", async () => {
   const resultado = await registrarDocumentoPrivado(
-    app, db, UID, "soat", PDF, "2027-12-04"
+    app, db, nuevoUsuario(), "soat", PDF, "2030-12-31"
   );
 
   const ids = identificadores(resultado);
@@ -500,7 +567,7 @@ test("22 - Huella manipulada en Firestore detectada", async () => {
 
 test("23 - Registro manipulado no permite recuperar otro documento", async () => {
   const resultado = await registrarDocumentoPrivado(
-    app, db, UID, "soat", PDF, "2027-12-04"
+    app, db, nuevoUsuario(), "soat", PDF, "2030-12-31"
   );
 
   const ids = identificadores(resultado);

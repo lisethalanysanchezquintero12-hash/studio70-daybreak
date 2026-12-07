@@ -261,6 +261,25 @@ match /cuotas_documentales/{mensajeroId} {
       allow read, write: if false;
     }
 
+    // PERFILES PRIVADOS DE CLIENTES
+
+    match /clientes/{clienteId} {
+
+      allow get: if esAdministrador()
+        || (
+          request.auth != null
+          && request.auth.uid == clienteId
+          && request.auth.token.email_verified == true
+          && request.auth.token.firebase.sign_in_provider == 'password'
+          && resource.data.uid == request.auth.uid
+          && resource.data.activo == true
+        );
+
+      allow list: if false;
+
+      allow create, update, delete: if false;
+    }
+
     // BLOQUEAR COLECCIONES NO AUTORIZADAS
 
     match /{document=**} {

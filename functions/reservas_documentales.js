@@ -30,7 +30,7 @@ const {
 } = require("./politica_renovacion_documental");
 
 const {
-  verificarFirestoreLocal,
+  verificarFirestoreOperativo,
 } = require("./entorno_studio70");
 
 const ESTADOS_ALMACENAMIENTO = Object.freeze({
@@ -40,11 +40,11 @@ const ESTADOS_ALMACENAMIENTO = Object.freeze({
 });
 
 /**
- * Restringe las operaciones al entorno local.
+ * Restringe las operaciones al entorno autorizado.
  * @param {Object} db Firestore.
  */
 function verificarEntorno(db) {
-  verificarFirestoreLocal(db);
+  verificarFirestoreOperativo(db);
 }
 
 /**

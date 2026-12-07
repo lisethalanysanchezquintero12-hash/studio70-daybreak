@@ -1,5 +1,6 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
+import 'continuidad_sesion.dart';
 import 'firebase_conexiones.dart';
 
 class ServicioDatosPrivados {
@@ -17,11 +18,7 @@ class ServicioDatosPrivados {
   };
 
   static String _verificarSesion({bool soloAdmin = false}) {
-    if (!const bool.fromEnvironment('USE_EMULATORS') ||
-        FirebaseConexiones.app.options.projectId !=
-            'demo-studio70-restauracion') {
-      throw StateError('Funcion disponible exclusivamente en pruebas.');
-    }
+    FirebaseConexiones.verificarEntornoDocumental();
 
     final usuario = FirebaseConexiones.auth.currentUser;
 
@@ -60,80 +57,100 @@ class ServicioDatosPrivados {
   static Future<Map<String, dynamic>?> consultar({String? mensajeroId}) async {
     final uid = _verificarSesion();
 
-    final esAdmin = uid == _adminUid;
+    final control = await ContinuidadSesion.iniciar();
 
-    if (esAdmin && mensajeroId == null) {
-      throw ArgumentError('Debes indicar el mensajero.');
-    }
+    try {
+      if (control.uid != uid) {
+        throw StateError('La sesion ha cambiado.');
+      }
 
-    if (!esAdmin && mensajeroId != null) {
-      throw StateError('Consulta no autorizada.');
-    }
+      control.verificar();
 
-    final objetivo = mensajeroId ?? uid;
 
-    _validarMensajeroId(objetivo);
+      final esAdmin = uid == _adminUid;
 
-    final funcion = FirebaseConexiones.funciones.httpsCallable(
-      'consultarDatosPrivadosMensajero',
-      options: HttpsCallableOptions(timeout: const Duration(seconds: 40)),
-    );
+      if (esAdmin && mensajeroId == null) {
+        throw ArgumentError('Debes indicar el mensajero.');
+      }
 
-    final respuesta = await funcion.call(
-      esAdmin
-          ? <String, dynamic>{'mensajeroId': objetivo}
-          : <String, dynamic>{},
-    );
+      if (!esAdmin && mensajeroId != null) {
+        throw StateError('Consulta no autorizada.');
+      }
 
-    _verificarContinuidad(uid);
+      final objetivo = mensajeroId ?? uid;
 
-    final resultado = respuesta.data;
+      _validarMensajeroId(objetivo);
 
-    if (resultado is! Map ||
-        resultado['correcto'] != true ||
-        resultado['mensajeroId'] != objetivo ||
-        resultado['existe'] is! bool) {
-      throw StateError('Respuesta no valida.');
-    }
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'consultarDatosPrivadosMensajero',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 40)),
+      );
 
-    if (resultado['existe'] == false) {
-      if (!_camposExactos(resultado, {'correcto', 'existe', 'mensajeroId'})) {
+      control.verificar();
+      final respuesta = await funcion.call(
+        esAdmin
+            ? <String, dynamic>{'mensajeroId': objetivo}
+            : <String, dynamic>{},
+      );
+
+      control.verificar();
+      _verificarContinuidad(uid);
+
+      final resultado = respuesta.data;
+
+      if (resultado is! Map ||
+          resultado['correcto'] != true ||
+          resultado['mensajeroId'] != objetivo ||
+          resultado['existe'] is! bool) {
         throw StateError('Respuesta no valida.');
       }
 
-      return null;
-    }
-
-    if (!_camposExactos(resultado, {
-      'correcto',
-      'existe',
-      'mensajeroId',
-      'datos',
-    })) {
-      throw StateError('Respuesta no valida.');
-    }
-
-    final datos = resultado['datos'];
-
-    if (datos is! Map || !_camposExactos(datos, _campos)) {
-      throw StateError('Datos privados no validos.');
-    }
-
-    for (final campo in _campos) {
-      final valor = datos[campo];
-
-      if (campo == 'modelo' || campo == 'cilindraje') {
-        if (valor is! num || !valor.isFinite || valor != valor.round()) {
-          throw StateError('Formato numerico no valido.');
+      if (resultado['existe'] == false) {
+        if (!_camposExactos(resultado, {'correcto', 'existe', 'mensajeroId'})) {
+          throw StateError('Respuesta no valida.');
         }
-      } else if (valor is! String || valor.isEmpty) {
-        throw StateError('Formato de datos no valido.');
+
+        control.verificar();
+        return null;
       }
+
+      if (!_camposExactos(resultado, {
+        'correcto',
+        'existe',
+        'mensajeroId',
+        'datos',
+      })) {
+        throw StateError('Respuesta no valida.');
+      }
+
+      final datos = resultado['datos'];
+
+      if (datos is! Map || !_camposExactos(datos, _campos)) {
+        throw StateError('Datos privados no validos.');
+      }
+
+      for (final campo in _campos) {
+        final valor = datos[campo];
+
+        if (campo == 'modelo' || campo == 'cilindraje') {
+          if (valor is! num || !valor.isFinite || valor != valor.round()) {
+            throw StateError('Formato numerico no valido.');
+          }
+        } else if (valor is! String || valor.isEmpty) {
+          throw StateError('Formato de datos no valido.');
+        }
+      }
+
+      control.verificar();
+      _verificarContinuidad(uid);
+
+      return Map<String, dynamic>.from(datos);
+    } catch (_) {
+      control.verificar();
+      rethrow;
+    } finally {
+      await control.cerrar();
     }
-
-    _verificarContinuidad(uid);
-
-    return Map<String, dynamic>.from(datos);
   }
 
   static Future<void> guardar({
@@ -142,37 +159,57 @@ class ServicioDatosPrivados {
   }) async {
     final uid = _verificarSesion(soloAdmin: true);
 
-    _validarMensajeroId(mensajeroId);
+    final control = await ContinuidadSesion.iniciar();
 
-    if (!_camposExactos(datos, _campos)) {
-      throw ArgumentError('Campos de registro no validos.');
-    }
+    try {
+      if (control.uid != uid) {
+        throw StateError('La sesion ha cambiado.');
+      }
 
-    final normalizados = <String, String>{
-      for (final campo in _campos) campo: datos[campo]!.trim(),
-    };
+      control.verificar();
 
-    normalizados['placa'] = normalizados['placa']!.toUpperCase();
 
-    final funcion = FirebaseConexiones.funciones.httpsCallable(
-      'guardarDatosPrivadosMensajero',
-      options: HttpsCallableOptions(timeout: const Duration(seconds: 40)),
-    );
+      _validarMensajeroId(mensajeroId);
 
-    final respuesta = await funcion.call({
-      'mensajeroId': mensajeroId,
-      'datos': normalizados,
-    });
+      if (!_camposExactos(datos, _campos)) {
+        throw ArgumentError('Campos de registro no validos.');
+      }
 
-    _verificarContinuidad(uid);
+      final normalizados = <String, String>{
+        for (final campo in _campos) campo: datos[campo]!.trim(),
+      };
 
-    final resultado = respuesta.data;
+      normalizados['placa'] = normalizados['placa']!.toUpperCase();
 
-    if (resultado is! Map ||
-        !_camposExactos(resultado, {'correcto', 'mensajeroId'}) ||
-        resultado['correcto'] != true ||
-        resultado['mensajeroId'] != mensajeroId) {
-      throw StateError('No fue posible confirmar el guardado.');
+      final funcion = FirebaseConexiones.funciones.httpsCallable(
+        'guardarDatosPrivadosMensajero',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 40)),
+      );
+
+      control.verificar();
+      final respuesta = await funcion.call({
+        'mensajeroId': mensajeroId,
+        'datos': normalizados,
+      });
+
+      control.verificar();
+      _verificarContinuidad(uid);
+
+      final resultado = respuesta.data;
+
+      if (resultado is! Map ||
+          !_camposExactos(resultado, {'correcto', 'mensajeroId'}) ||
+          resultado['correcto'] != true ||
+          resultado['mensajeroId'] != mensajeroId) {
+        throw StateError('No fue posible confirmar el guardado.');
+      }
+
+      control.verificar();
+    } catch (_) {
+      control.verificar();
+      rethrow;
+    } finally {
+      await control.cerrar();
     }
   }
 }

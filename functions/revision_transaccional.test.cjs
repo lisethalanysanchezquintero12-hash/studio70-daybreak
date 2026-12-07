@@ -341,6 +341,18 @@ async function main() {
         null,
     );
 
+    const rechazoAnterior = await revisar(
+        solicitud(
+            anterior,
+            "rechazar",
+            "Documento requiere correccion",
+        ),
+    );
+
+    assert.equal(rechazoAnterior.correcto, true);
+    assert.equal(rechazoAnterior.estado, "rechazado");
+
+
     const reciente = await registrarDocumentoPrivado(
         app,
         db,

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
@@ -24,6 +26,8 @@ class _DocumentacionMensajeroState extends State<DocumentacionMensajero> {
   String? _errorConsulta;
   String? _procesando;
   String? _uid;
+  bool _sesionInvalidada = false;
+  StreamSubscription<User?>? _escuchaSesion;
 
   static const documentos = {
     'foto_perfil': 'Fotografía de perfil',
@@ -41,16 +45,73 @@ class _DocumentacionMensajeroState extends State<DocumentacionMensajero> {
 
     final usuario = FirebaseConexiones.auth.currentUser;
 
-    if (usuario != null && !usuario.isAnonymous) {
+    if (FirebaseConexiones.documentacionHabilitada &&
+        usuario != null &&
+        !usuario.isAnonymous) {
       _uid = usuario.uid;
+
+      _escuchaSesion =
+          FirebaseConexiones.auth.authStateChanges().listen(
+        (usuarioActual) {
+          if (usuarioActual == null ||
+              usuarioActual.isAnonymous ||
+              usuarioActual.uid != _uid ||
+              !FirebaseConexiones.documentacionHabilitada) {
+            _invalidarSesion();
+          }
+        },
+        onError: (Object error) {
+          _invalidarSesion();
+        },
+      );
+
       consultarDocumentos();
+    } else {
+      _sesionInvalidada = true;
     }
+  }
+
+  void _limpiarEstadoDocumental() {
+    _enviados.clear();
+    _consultaValida = false;
+    _consultando = false;
+    _errorConsulta = null;
+    _procesando = null;
+    _uid = null;
+  }
+
+  void _invalidarSesion() {
+    if (_sesionInvalidada) return;
+
+    _sesionInvalidada = true;
+
+    if (mounted) {
+      setState(_limpiarEstadoDocumental);
+    } else {
+      _limpiarEstadoDocumental();
+    }
+  }
+
+  @override
+  void dispose() {
+    _sesionInvalidada = true;
+    final escucha = _escuchaSesion;
+    _escuchaSesion = null;
+
+    if (escucha != null) {
+      unawaited(escucha.cancel());
+    }
+
+    _limpiarEstadoDocumental();
+    super.dispose();
   }
 
   bool get sesionValida {
     final usuario = FirebaseConexiones.auth.currentUser;
 
     return mounted &&
+        !_sesionInvalidada &&
+        FirebaseConexiones.documentacionHabilitada &&
         _uid != null &&
         usuario != null &&
         !usuario.isAnonymous &&
@@ -86,7 +147,7 @@ class _DocumentacionMensajeroState extends State<DocumentacionMensajero> {
         _errorConsulta = ServicioDocumental.mensajeErrorLectura(error);
       });
     } finally {
-      if (mounted) {
+      if (sesionValida) {
         setState(() {
           _consultando = false;
         });
@@ -128,6 +189,8 @@ class _DocumentacionMensajeroState extends State<DocumentacionMensajero> {
   }
 
   Future<String?> seleccionarVencimiento() async {
+    if (!sesionValida) return null;
+
     final hoy = DateTime.now();
 
     final fecha = await showDatePicker(
@@ -138,7 +201,7 @@ class _DocumentacionMensajeroState extends State<DocumentacionMensajero> {
       helpText: 'Fecha de vencimiento del documento',
     );
 
-    if (fecha == null) return null;
+    if (!sesionValida || fecha == null) return null;
 
     return '${fecha.year.toString().padLeft(4, '0')}-'
         '${fecha.month.toString().padLeft(2, '0')}-'
@@ -331,7 +394,7 @@ class _DocumentacionMensajeroState extends State<DocumentacionMensajero> {
 
       await consultarDocumentos();
     } finally {
-      if (mounted) {
+      if (sesionValida) {
         setState(() {
           _procesando = null;
         });
@@ -357,7 +420,7 @@ class _DocumentacionMensajeroState extends State<DocumentacionMensajero> {
   }
 
   Widget tarjetaDocumento(String tipo, String titulo) {
-    final enviado = _enviados[tipo];
+    final enviado = sesionValida ? _enviados[tipo] : null;
     final procesando = _procesando == tipo;
 
     return Card(

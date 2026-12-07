@@ -74,6 +74,12 @@ async function crearMensajero(uid) {
     disponible: true,
     servicioActualId: null,
   });
+
+  await referencia("ubicaciones_mensajeros", uid).set({
+    latitud: 6.25,
+    longitud: -75.57,
+    ultimaActualizacion: Timestamp.now(),
+  });
 }
 
 async function crearCotizacion() {

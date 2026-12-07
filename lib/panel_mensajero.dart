@@ -138,8 +138,7 @@ class _PanelMensajeroState extends State<PanelMensajero> {
   StreamSubscription<dynamic>? _escuchaSesionFoto;
 
   bool get _fotografiaHabilitada =>
-      const bool.fromEnvironment('USE_EMULATORS') &&
-      FirebaseConexiones.app.options.projectId == 'demo-studio70-restauracion';
+      FirebaseConexiones.documentacionHabilitada;
 
   void _limpiarFotoPerfil() {
     _generacionFoto++;
@@ -1088,10 +1087,6 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                             );
                           },
                         ),
-                        const Text(
-                          'Aproximada en linea recta',
-                          style: TextStyle(fontSize: 12),
-                        ),
                       ],
                     ),
                   ),
@@ -1496,9 +1491,7 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                               textAlign: TextAlign.center,
                             ),
 
-                            if (const bool.fromEnvironment('USE_EMULATORS') &&
-                                FirebaseConexiones.app.options.projectId ==
-                                    'demo-studio70-restauracion') ...[
+                            if (FirebaseConexiones.documentacionHabilitada) ...[
                               const SizedBox(height: 20),
                               ElevatedButton.icon(
                                 style: ElevatedButton.styleFrom(
