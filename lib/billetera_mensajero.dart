@@ -1,5 +1,9 @@
 import 'dart:math';
 
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
@@ -26,7 +30,176 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
   @override
   void initState() {
     super.initState();
+    _uidBilletera = FirebaseConexiones.auth.currentUser?.uid ?? '';
     _actualizar();
+  }
+
+  late final String _uidBilletera;
+
+  bool _persistenciaLista = false;
+
+  String get _claveRecarga => 'studio70_recarga_pendiente_$_uidBilletera';
+
+  void _verificarSesion() {
+    if (_uidBilletera.isEmpty ||
+        FirebaseConexiones.auth.currentUser?.uid != _uidBilletera) {
+      throw StateError('Sesion de billetera modificada.');
+    }
+  }
+
+  Future<void> _recuperarPendiente() async {
+    _verificarSesion();
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+
+    final guardado = prefs.getString(_claveRecarga);
+
+    _verificarSesion();
+
+    if (guardado != null) {
+      final partes = guardado.split('|');
+
+      if (partes.length != 2 ||
+          !RegExp(r'^[a-zA-Z0-9_-]{20,80}$').hasMatch(partes[0])) {
+        throw StateError('Solicitud local inconsistente.');
+      }
+
+      final monto = int.tryParse(partes[1]);
+
+      if (![10000, 20000, 30000].contains(monto)) {
+        throw StateError('Monto local inconsistente.');
+      }
+
+      _recargaIdPendiente = partes[0];
+      _montoPendiente = monto;
+    }
+
+    _persistenciaLista = true;
+  }
+
+  Future<void> _guardarPendiente() async {
+    _verificarSesion();
+
+    final prefs = await SharedPreferences.getInstance();
+
+    final guardado = await prefs.setString(
+      _claveRecarga,
+      '$_recargaIdPendiente|$_montoPendiente',
+    );
+
+    if (!guardado) {
+      throw StateError('No fue posible guardar la solicitud.');
+    }
+
+    _verificarSesion();
+  }
+
+  Future<void> _limpiarPendiente() async {
+    _verificarSesion();
+
+    final prefs = await SharedPreferences.getInstance();
+
+    if (!await prefs.remove(_claveRecarga)) {
+      throw StateError('No fue posible limpiar la solicitud.');
+    }
+
+    _recargaIdPendiente = null;
+    _montoPendiente = null;
+  }
+
+  Future<void> _copiar(String valor) async {
+    await Clipboard.setData(ClipboardData(text: valor));
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Dato copiado')));
+  }
+
+  Future<void> _enviarComprobante(Map<String, dynamic> recarga) async {
+    try {
+      _verificarSesion();
+
+      if (recarga['estado'] != 'pendiente') return;
+
+      final mensaje =
+          'Hola STUDIO 70. Envio mi comprobante de recarga.\n'
+          'Monto: ${_cop(recarga['monto'] as int)} COP\n'
+          'Solicitud: ${recarga['recargaId']}\n'
+          'Mensajero: $_uidBilletera';
+
+      final enlace = Uri.https('wa.me', '/573147804694', {'text': mensaje});
+
+      final abierto = await launchUrl(
+        enlace,
+        mode: LaunchMode.externalApplication,
+      );
+
+      if (!abierto) {
+        throw StateError('WhatsApp no disponible.');
+      }
+    } catch (_) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No fue posible abrir WhatsApp. '
+            'Contacta al 3147804694.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _datosPago() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'DATOS DE TRANSFERENCIA',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            ListTile(
+              title: const Text('Nequi'),
+              subtitle: const SelectableText('3147804694'),
+              trailing: IconButton(
+                icon: const Icon(Icons.copy),
+                onPressed: () => _copiar('3147804694'),
+              ),
+            ),
+            ListTile(
+              title: const Text('Llave de transferencia'),
+              subtitle: const SelectableText('1039703747'),
+              trailing: IconButton(
+                icon: const Icon(Icons.copy),
+                onPressed: () => _copiar('1039703747'),
+              ),
+            ),
+            const Text(
+              '1. Solicita una recarga.\n'
+              '2. Verifica el destinatario y transfiere '
+              'el monto exacto.\n'
+              '3. En Mis recargas, envia el comprobante '
+              'por WhatsApp.\n'
+              '4. Espera la aprobacion administrativa.',
+            ),
+            const SizedBox(height: 8),
+            const Text('WhatsApp: 3147804694'),
+            const SizedBox(height: 8),
+            const Text(
+              'Si ya realizaste el pago, no vuelvas '
+              'a transferir para reintentar una solicitud.',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   String _cop(int valor) {
@@ -59,6 +232,7 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
   }
 
   Future<void> _consultar() async {
+    _verificarSesion();
     final resultados = await Future.wait([
       FirebaseConexiones.funciones
           .httpsCallable('consultarBilleteraMensajero')
@@ -75,6 +249,8 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
     final saldo = billetera['saldo'] as int;
     final movimientos = _lista(billetera['movimientos']);
     final solicitudes = _lista(recargas['recargas']);
+
+    _verificarSesion();
 
     if (!mounted) return;
 
@@ -96,6 +272,10 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
     });
 
     try {
+      if (!_persistenciaLista) {
+        await _recuperarPendiente();
+      }
+
       await _consultar();
     } on FirebaseFunctionsException catch (e) {
       if (mounted) {
@@ -117,7 +297,7 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
   }
 
   Future<void> _solicitar(int monto) async {
-    if (_ocupado) return;
+    if (_ocupado || !_persistenciaLista || !_cargado) return;
 
     if (_montoPendiente != null && _montoPendiente != monto) {
       return;
@@ -126,15 +306,18 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
     setState(() => _ocupado = true);
 
     try {
+      _verificarSesion();
+
       _recargaIdPendiente ??= _nuevoId();
       _montoPendiente = monto;
+
+      await _guardarPendiente();
 
       await FirebaseConexiones.funciones
           .httpsCallable('solicitarRecargaMensajero')
           .call({'recargaId': _recargaIdPendiente, 'monto': monto});
 
-      _recargaIdPendiente = null;
-      _montoPendiente = null;
+      await _limpiarPendiente();
 
       if (!mounted) return;
 
@@ -242,6 +425,17 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
             'la verificacion administrativa del pago.',
           ),
           const SizedBox(height: 12),
+          _datosPago(),
+          if (_montoPendiente != null)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                'Solicitud por confirmar: '
+                '${_cop(_montoPendiente!)}. '
+                'Pulsa el mismo monto para reintentar.',
+              ),
+            ),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -249,6 +443,7 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
               final bloqueado =
                   _ocupado ||
                   !_cargado ||
+                  !_persistenciaLista ||
                   (_montoPendiente != null && _montoPendiente != monto);
 
               return ElevatedButton(
@@ -265,11 +460,47 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
           if (_cargado && _recargas.isEmpty)
             const ListTile(title: Text('No tienes recargas registradas.')),
           ..._recargas.map((r) {
-            return ListTile(
-              leading: const Icon(Icons.payments_outlined),
-              title: Text(_cop(r['monto'] as int)),
-              subtitle: Text(_fecha(r['fechaCreacion'])),
-              trailing: Text(r['estado'].toString()),
+            final pendiente = r['estado'] == 'pendiente';
+
+            return Card(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.payments_outlined),
+                    title: Text(_cop(r['monto'] as int)),
+                    subtitle: Text(_fecha(r['fechaCreacion'])),
+                    trailing: Text(
+                      pendiente
+                          ? 'Pendiente'
+                          : r['estado'] == 'aprobada'
+                          ? 'Aprobada'
+                          : r['estado'].toString(),
+                    ),
+                  ),
+                  if (pendiente)
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text('Identificador de solicitud:'),
+                          SelectableText(r['recargaId'].toString()),
+                          const SizedBox(height: 8),
+                          ElevatedButton.icon(
+                            onPressed: _ocupado
+                                ? null
+                                : () => _enviarComprobante(r),
+                            icon: const Icon(Icons.message_outlined),
+                            label: const Text(
+                              'ENVIAR COMPROBANTE POR WHATSAPP',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             );
           }),
           const Divider(),
