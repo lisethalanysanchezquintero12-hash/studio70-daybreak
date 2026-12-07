@@ -3246,3 +3246,19 @@ exports.consultarDatosPrivadosMensajero = onCallProtegidaStudio70(
       }
     },
 );
+
+
+// RECARGAS MANUALES DE BILLETERA
+const {crearOperacionesRecarga} = require("./recargas_mensajeros");
+const operacionesRecarga = crearOperacionesRecarga(
+    db,
+    (request) => request.auth?.uid === "0kNQGzNnWnSGykVKbHrvgGTA1KR2",
+);
+
+exports.solicitarRecargaMensajero = onCallProtegidaStudio70(
+    operacionesRecarga.solicitar,
+);
+
+exports.aprobarRecargaMensajero = onCallProtegidaStudio70(
+    operacionesRecarga.aprobar,
+);
