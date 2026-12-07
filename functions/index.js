@@ -2236,6 +2236,56 @@ exports.cambiarEstadoServicioAdmin = onCallProtegidaStudio70(
                 }
               }
 
+              // DEVOLVER SOLO COMISIONES REALMENTE COBRADAS
+              if (estadoActual === "asignado" &&
+                  nuevoEstado === "cancelado") {
+                const movimientos = db.collection("movimientos_billetera");
+                const cobroRef = movimientos.doc("comision_" + servicioId);
+                const devolucionRef = movimientos.doc("devolucion_" + servicioId);
+                const cobro = await transaction.get(cobroRef);
+                if (cobro.exists) {
+                  const d = cobro.data();
+                  const walletRef = db.collection(
+                      "billeteras_mensajeros",
+                  ).doc(solicitud.mensajeroId);
+                  const wallet = await transaction.get(walletRef);
+                  const devolucion = await transaction.get(devolucionRef);
+                  if (!wallet.exists || devolucion.exists ||
+                      d.mensajeroId !== solicitud.mensajeroId ||
+                      d.servicioId !== servicioId || d.tipo !== "comision" ||
+                      d.monto !== solicitud.comisionEmpresa) {
+                    throw new HttpsError(
+                        "failed-precondition",
+                        "Movimiento financiero inconsistente.",
+                    );
+                  }
+                  const {acreditar, validarComision} =
+                    require("./billetera_mensajeros");
+                  let saldo;
+                  try {
+                    validarComision(solicitud.precioTotal, d.monto);
+                    saldo = acreditar(wallet.data().saldo, d.monto);
+                  } catch (_) {
+                    throw new HttpsError(
+                        "failed-precondition",
+                        "Saldo o comision inconsistente.",
+                    );
+                  }
+                  transaction.update(walletRef, {
+                    saldo,
+                    ultimaActualizacion: FieldValue.serverTimestamp(),
+                  });
+                  transaction.create(devolucionRef, {
+                    mensajeroId: solicitud.mensajeroId,
+                    servicioId,
+                    tipo: "devolucion",
+                    monto: d.monto,
+                    saldoPosterior: saldo,
+                    fecha: FieldValue.serverTimestamp(),
+                  });
+                }
+              }
+
               const actualizacion = {
                 estado: nuevoEstado,
                 ultimaActualizacion:
