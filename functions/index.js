@@ -3358,3 +3358,25 @@ exports.solicitarRecargaMensajero = onCallProtegidaStudio70(
 exports.aprobarRecargaMensajero = onCallProtegidaStudio70(
     operacionesRecarga.aprobar,
 );
+
+
+// CONSULTAS PROTEGIDAS DE BILLETERA
+const {crearConsultasBilletera} =
+  require("./consultas_billetera");
+
+const consultasBilletera = crearConsultasBilletera(
+    db,
+    (request) => request.auth?.uid === "0kNQGzNnWnSGykVKbHrvgGTA1KR2",
+);
+
+exports.consultarBilleteraMensajero = onCallProtegidaStudio70(
+    consultasBilletera.consultarBilletera,
+);
+
+exports.consultarRecargasMensajero = onCallProtegidaStudio70(
+    consultasBilletera.consultarRecargas,
+);
+
+exports.consultarRecargasAdmin = onCallProtegidaStudio70(
+    consultasBilletera.consultarPendientes,
+);

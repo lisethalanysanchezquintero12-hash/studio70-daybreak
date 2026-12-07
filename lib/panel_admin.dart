@@ -1,3 +1,4 @@
+import 'recargas_admin.dart';
 import 'firebase_conexiones.dart';
 
 import 'package:flutter/material.dart';
@@ -181,6 +182,18 @@ class PanelAdmin extends StatelessWidget {
                   );
                 },
               ),
+              IconButton(
+                icon: const Icon(Icons.payments_outlined, color: Colors.amber),
+                tooltip: 'Recargas de mensajeros',
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => const RecargasAdmin(),
+                    ),
+                  );
+                },
+              ),
+
               IconButton(
                 icon: const Icon(
                   Icons.account_balance_wallet,

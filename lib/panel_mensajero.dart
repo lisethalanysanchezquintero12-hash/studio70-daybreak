@@ -1,3 +1,4 @@
+import 'billetera_mensajero.dart';
 import 'documentacion_mensajero.dart';
 import 'mis_datos_privados.dart';
 import 'notificaciones_fcm.dart';
@@ -137,8 +138,7 @@ class _PanelMensajeroState extends State<PanelMensajero> {
   int _generacionFoto = 0;
   StreamSubscription<dynamic>? _escuchaSesionFoto;
 
-  bool get _fotografiaHabilitada =>
-      FirebaseConexiones.documentacionHabilitada;
+  bool get _fotografiaHabilitada => FirebaseConexiones.documentacionHabilitada;
 
   void _limpiarFotoPerfil() {
     _generacionFoto++;
@@ -1786,6 +1786,25 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                               },
                               icon: const Icon(Icons.account_balance_wallet),
                               label: const Text('MIS GANANCIAS E HISTORIAL'),
+                            ),
+
+                            const SizedBox(height: 15),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.black,
+                                foregroundColor: Colors.amber,
+                                padding: const EdgeInsets.all(18),
+                              ),
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (context) =>
+                                        const BilleteraMensajero(),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.account_balance_wallet),
+                              label: const Text('MI BILLETERA'),
                             ),
 
                             const SizedBox(height: 15),
