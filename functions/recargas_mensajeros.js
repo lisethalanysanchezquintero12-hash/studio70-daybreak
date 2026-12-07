@@ -1,0 +1,93 @@
+"use strict";
+
+const {HttpsError} = require("firebase-functions/v2/https");
+const {FieldValue} = require("firebase-admin/firestore");
+const {validarRecarga, acreditar} = require("./billetera_mensajeros");
+
+function idValido(id) {
+  if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{20,80}$/.test(id)) {
+    throw new HttpsError("invalid-argument", "Identificador invalido.");
+  }
+}
+
+function crearOperacionesRecarga(db, esAdministrador) {
+  async function solicitar(request) {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError("unauthenticated", "Inicia sesion.");
+    const {recargaId, monto} = request.data || {};
+    idValido(recargaId);
+    try {
+      validarRecarga(monto);
+    } catch (_) {
+      throw new HttpsError("invalid-argument", "Monto invalido.");
+    }
+    const ref = db.collection("recargas_mensajeros").doc(recargaId);
+    const perfil = db.collection("mensajeros").doc(uid);
+    return db.runTransaction(async (tx) => {
+      const p = await tx.get(perfil);
+      const r = await tx.get(ref);
+      if (!p.exists || p.data().activo !== true ||
+          p.data().rol !== "mensajero") {
+        throw new HttpsError("permission-denied", "Cuenta no habilitada.");
+      }
+      if (r.exists) {
+        const d = r.data();
+        if (d.mensajeroId !== uid || d.monto !== monto) {
+          throw new HttpsError("already-exists", "Identificador ocupado.");
+        }
+        return {recargaId, estado: d.estado};
+      }
+      tx.create(ref, {
+        mensajeroId: uid, monto, estado: "pendiente",
+        fechaCreacion: FieldValue.serverTimestamp(),
+      });
+      return {recargaId, estado: "pendiente"};
+    });
+  }
+
+  async function aprobar(request) {
+    if (!request.auth || !esAdministrador(request)) {
+      throw new HttpsError("permission-denied", "Acceso administrativo requerido.");
+    }
+    const {recargaId} = request.data || {};
+    idValido(recargaId);
+    const ref = db.collection("recargas_mensajeros").doc(recargaId);
+    const mov = db.collection("movimientos_billetera").doc("recarga_" + recargaId);
+    return db.runTransaction(async (tx) => {
+      const r = await tx.get(ref);
+      if (!r.exists) throw new HttpsError("not-found", "Recarga inexistente.");
+      const d = r.data();
+      if (d.estado === "aprobada") return {recargaId, estado: "aprobada"};
+      if (d.estado !== "pendiente") {
+        throw new HttpsError("failed-precondition", "Recarga no pendiente.");
+      }
+      const uid = d.mensajeroId;
+      if (typeof uid !== "string" || !uid || uid.includes("/")) {
+        throw new HttpsError("failed-precondition", "Mensajero invalido.");
+      }
+      const wallet = db.collection("billeteras_mensajeros").doc(uid);
+      const w = await tx.get(wallet);
+      const m = await tx.get(mov);
+      if (m.exists) throw new HttpsError("failed-precondition", "Movimiento existente.");
+      let saldo;
+      try {
+        saldo = acreditar(w.exists ? w.data().saldo : 0, validarRecarga(d.monto));
+      } catch (_) {
+        throw new HttpsError("failed-precondition", "Importes inconsistentes.");
+      }
+      tx.set(wallet, {saldo, ultimaActualizacion: FieldValue.serverTimestamp()}, {merge: true});
+      tx.create(mov, {
+        mensajeroId: uid, tipo: "recarga", monto: d.monto,
+        recargaId, saldoPosterior: saldo, fecha: FieldValue.serverTimestamp(),
+      });
+      tx.update(ref, {
+        estado: "aprobada", aprobadoPor: request.auth.uid,
+        fechaAprobacion: FieldValue.serverTimestamp(),
+      });
+      return {recargaId, estado: "aprobada"};
+    });
+  }
+  return {solicitar, aprobar};
+}
+
+module.exports = {crearOperacionesRecarga};
