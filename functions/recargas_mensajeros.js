@@ -49,15 +49,42 @@ function crearOperacionesRecarga(db, esAdministrador) {
     if (!request.auth || !esAdministrador(request)) {
       throw new HttpsError("permission-denied", "Acceso administrativo requerido.");
     }
-    const {recargaId} = request.data || {};
+    const {recargaId, referenciaBancaria} = request.data || {};
     idValido(recargaId);
+
+    if (typeof referenciaBancaria !== "string" ||
+        referenciaBancaria.length > 120) {
+      throw new HttpsError(
+          "invalid-argument", "Referencia bancaria requerida.",
+      );
+    }
+
+    const referencia = referenciaBancaria.trim()
+        .toUpperCase().replace(/[\s-]+/g, "");
+
+    if (!/^[A-Z0-9]{6,80}$/.test(referencia)) {
+      throw new HttpsError(
+          "invalid-argument", "Referencia bancaria invalida.",
+      );
+    }
+
+    const pagoRef = db.collection(
+        "referencias_pagos_billetera",
+    ).doc(referencia);
     const ref = db.collection("recargas_mensajeros").doc(recargaId);
     const mov = db.collection("movimientos_billetera").doc("recarga_" + recargaId);
     return db.runTransaction(async (tx) => {
       const r = await tx.get(ref);
       if (!r.exists) throw new HttpsError("not-found", "Recarga inexistente.");
       const d = r.data();
-      if (d.estado === "aprobada") return {recargaId, estado: "aprobada"};
+      if (d.estado === "aprobada") {
+        if (d.referenciaBancaria !== referencia) {
+          throw new HttpsError(
+              "failed-precondition", "La recarga ya fue aprobada.",
+          );
+        }
+        return {recargaId, estado: "aprobada"};
+      }
       if (d.estado !== "pendiente") {
         throw new HttpsError("failed-precondition", "Recarga no pendiente.");
       }
@@ -68,6 +95,13 @@ function crearOperacionesRecarga(db, esAdministrador) {
       const wallet = db.collection("billeteras_mensajeros").doc(uid);
       const w = await tx.get(wallet);
       const m = await tx.get(mov);
+      const pago = await tx.get(pagoRef);
+
+      if (pago.exists) {
+        throw new HttpsError(
+            "already-exists", "Este pago ya fue registrado.",
+        );
+      }
       if (m.exists) throw new HttpsError("failed-precondition", "Movimiento existente.");
       let saldo;
       try {
@@ -80,7 +114,16 @@ function crearOperacionesRecarga(db, esAdministrador) {
         mensajeroId: uid, tipo: "recarga", monto: d.monto,
         recargaId, saldoPosterior: saldo, fecha: FieldValue.serverTimestamp(),
       });
+      tx.create(pagoRef, {
+        recargaId,
+        mensajeroId: uid,
+        monto: d.monto,
+        aprobadoPor: request.auth.uid,
+        fecha: FieldValue.serverTimestamp(),
+      });
+
       tx.update(ref, {
+        referenciaBancaria: referencia,
         estado: "aprobada", aprobadoPor: request.auth.uid,
         fechaAprobacion: FieldValue.serverTimestamp(),
       });
