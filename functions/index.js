@@ -1322,6 +1322,52 @@ exports.aceptarServicio = onCallProtegidaStudio70(
                 );
               }
 
+              // COBRAR COMISION EN LA MISMA TRANSACCION
+              const {debitar, validarComision} =
+                require("./billetera_mensajeros");
+              const walletRef = db.collection(
+                  "billeteras_mensajeros",
+              ).doc(uid);
+              const movimientoRef = db.collection(
+                  "movimientos_billetera",
+              ).doc("comision_" + servicioId);
+              const walletSnap = await transaction.get(walletRef);
+              const movimientoSnap = await transaction.get(movimientoRef);
+              if (movimientoSnap.exists) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "El servicio ya tiene un cobro registrado.",
+                );
+              }
+              let comision;
+              let saldoPosterior;
+              try {
+                comision = validarComision(
+                    solicitud.precioTotal, solicitud.comisionEmpresa,
+                );
+                saldoPosterior = debitar(
+                    walletSnap.exists ? walletSnap.data().saldo : 0,
+                    comision,
+                );
+              } catch (_) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Saldo insuficiente o importes invalidos.",
+                );
+              }
+              transaction.set(walletRef, {
+                saldo: saldoPosterior,
+                ultimaActualizacion: FieldValue.serverTimestamp(),
+              }, {merge: true});
+              transaction.create(movimientoRef, {
+                mensajeroId: uid,
+                servicioId,
+                tipo: "comision",
+                monto: comision,
+                saldoPosterior,
+                fecha: FieldValue.serverTimestamp(),
+              });
+
               // ASIGNAR PEDIDO AL MENSAJERO
 
               transaction.update(solicitudRef, {
