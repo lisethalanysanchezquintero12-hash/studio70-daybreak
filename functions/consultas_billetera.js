@@ -3,12 +3,28 @@
 const {HttpsError} = require("firebase-functions/v2/https");
 const {validarSaldo} = require("./billetera_mensajeros");
 
+/**
+ * Convierte una fecha Firestore a milisegundos.
+ * @param {?Object} fecha Fecha almacenada.
+ * @return {?number} Fecha convertida o null.
+ */
 function fechaMillis(fecha) {
   return fecha && typeof fecha.toMillis === "function" ?
     fecha.toMillis() : null;
 }
 
+/**
+ * Crea las consultas protegidas de billetera.
+ * @param {Object} db Instancia de Firestore.
+ * @param {Function} esAdministrador Validador administrativo.
+ * @return {Object} Operaciones de consulta.
+ */
 function crearConsultasBilletera(db, esAdministrador) {
+  /**
+   * Comprueba la identidad y el rol operativo.
+   * @param {Object} request Solicitud autenticada.
+   * @return {Promise<string>} Identificador del mensajero.
+   */
   async function validarMensajero(request) {
     const uid = request.auth?.uid;
 
@@ -32,6 +48,11 @@ function crearConsultasBilletera(db, esAdministrador) {
     return uid;
   }
 
+  /**
+   * Consulta el saldo y los movimientos propios.
+   * @param {Object} request Solicitud autenticada.
+   * @return {Promise<Object>} Estado de la billetera.
+   */
   async function consultarBilletera(request) {
     const uid = await validarMensajero(request);
 
@@ -80,6 +101,12 @@ function crearConsultasBilletera(db, esAdministrador) {
     }, {readOnly: true});
   }
 
+  /**
+   * Construye el resumen autorizado de una recarga.
+   * @param {Object} doc Documento de Firestore.
+   * @param {boolean} admin Indica acceso administrativo.
+   * @return {Object} Resumen de recarga.
+   */
   function resumirRecarga(doc, admin) {
     const d = doc.data();
 
@@ -98,6 +125,11 @@ function crearConsultasBilletera(db, esAdministrador) {
     return resultado;
   }
 
+  /**
+   * Consulta las recargas del mensajero autenticado.
+   * @param {Object} request Solicitud autenticada.
+   * @return {Promise<Object>} Recargas propias.
+   */
   async function consultarRecargas(request) {
     const uid = await validarMensajero(request);
 
@@ -114,6 +146,11 @@ function crearConsultasBilletera(db, esAdministrador) {
     };
   }
 
+  /**
+   * Consulta las recargas pendientes para administracion.
+   * @param {Object} request Solicitud administrativa.
+   * @return {Promise<Object>} Recargas pendientes.
+   */
   async function consultarPendientes(request) {
     if (!request.auth || !esAdministrador(request)) {
       throw new HttpsError(

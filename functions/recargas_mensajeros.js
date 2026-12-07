@@ -4,13 +4,28 @@ const {HttpsError} = require("firebase-functions/v2/https");
 const {FieldValue} = require("firebase-admin/firestore");
 const {validarRecarga, acreditar} = require("./billetera_mensajeros");
 
+/**
+ * Comprueba el formato del identificador de recarga.
+ * @param {string} id Identificador recibido.
+ */
 function idValido(id) {
   if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{20,80}$/.test(id)) {
     throw new HttpsError("invalid-argument", "Identificador invalido.");
   }
 }
 
+/**
+ * Crea las operaciones transaccionales de recarga.
+ * @param {Object} db Instancia de Firestore.
+ * @param {Function} esAdministrador Validador administrativo.
+ * @return {Object} Operaciones de recarga.
+ */
 function crearOperacionesRecarga(db, esAdministrador) {
+  /**
+   * Registra una solicitud de recarga idempotente.
+   * @param {Object} request Solicitud autenticada.
+   * @return {Promise<Object>} Estado de la recarga.
+   */
   async function solicitar(request) {
     const uid = request.auth?.uid;
     if (!uid) throw new HttpsError("unauthenticated", "Inicia sesion.");
@@ -45,9 +60,16 @@ function crearOperacionesRecarga(db, esAdministrador) {
     });
   }
 
+  /**
+   * Aprueba y acredita una recarga en una transaccion.
+   * @param {Object} request Solicitud administrativa.
+   * @return {Promise<Object>} Estado de aprobacion.
+   */
   async function aprobar(request) {
     if (!request.auth || !esAdministrador(request)) {
-      throw new HttpsError("permission-denied", "Acceso administrativo requerido.");
+      throw new HttpsError(
+          "permission-denied", "Acceso administrativo requerido.",
+      );
     }
     const {recargaId, referenciaBancaria} = request.data || {};
     idValido(recargaId);
@@ -72,7 +94,8 @@ function crearOperacionesRecarga(db, esAdministrador) {
         "referencias_pagos_billetera",
     ).doc(referencia);
     const ref = db.collection("recargas_mensajeros").doc(recargaId);
-    const mov = db.collection("movimientos_billetera").doc("recarga_" + recargaId);
+    const mov = db.collection("movimientos_billetera")
+        .doc("recarga_" + recargaId);
     return db.runTransaction(async (tx) => {
       const r = await tx.get(ref);
       if (!r.exists) throw new HttpsError("not-found", "Recarga inexistente.");
@@ -102,14 +125,24 @@ function crearOperacionesRecarga(db, esAdministrador) {
             "already-exists", "Este pago ya fue registrado.",
         );
       }
-      if (m.exists) throw new HttpsError("failed-precondition", "Movimiento existente.");
+      if (m.exists) {
+        throw new HttpsError(
+            "failed-precondition", "Movimiento existente.",
+        );
+      }
       let saldo;
       try {
-        saldo = acreditar(w.exists ? w.data().saldo : 0, validarRecarga(d.monto));
+        saldo = acreditar(
+            w.exists ? w.data().saldo : 0,
+            validarRecarga(d.monto),
+        );
       } catch (_) {
         throw new HttpsError("failed-precondition", "Importes inconsistentes.");
       }
-      tx.set(wallet, {saldo, ultimaActualizacion: FieldValue.serverTimestamp()}, {merge: true});
+      tx.set(wallet, {
+        saldo,
+        ultimaActualizacion: FieldValue.serverTimestamp(),
+      }, {merge: true});
       tx.create(mov, {
         mensajeroId: uid, tipo: "recarga", monto: d.monto,
         recargaId, saldoPosterior: saldo, fecha: FieldValue.serverTimestamp(),

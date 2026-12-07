@@ -422,6 +422,8 @@ exports.registrarAspiranteMensajero = onCallProtegidaStudio70(
       const textoValido = (valor, minimo, maximo) =>
         valor.length >= minimo &&
         valor.length <= maximo &&
+        // Rechaza caracteres de control en datos de registro.
+        // eslint-disable-next-line no-control-regex
         !/[\u0000-\u001f\u007f]/.test(valor);
 
       if (
@@ -2241,7 +2243,9 @@ exports.cambiarEstadoServicioAdmin = onCallProtegidaStudio70(
                   nuevoEstado === "cancelado") {
                 const movimientos = db.collection("movimientos_billetera");
                 const cobroRef = movimientos.doc("comision_" + servicioId);
-                const devolucionRef = movimientos.doc("devolucion_" + servicioId);
+                const devolucionRef = movimientos.doc(
+                    "devolucion_" + servicioId,
+                );
                 const cobro = await transaction.get(cobroRef);
                 if (cobro.exists) {
                   const d = cobro.data();
