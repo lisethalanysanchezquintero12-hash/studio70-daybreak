@@ -46,7 +46,15 @@ class DispositivoMensajero {
 
   static const String _claveFid = 'studio70_fid_prueba_v1';
 
+  static const String _claveFidProduccion = 'studio70_fid_produccion_v1';
+
+  bool get _produccion => NotificacionesFcm.instancia.modoProduccion;
+
   String _claveUsuario(String uid) {
+    if (_produccion) {
+      return '${_claveFidProduccion}_$uid';
+    }
+
     final clave = NotificacionesFcm.instancia.habilitado
         ? _claveFid
         : _claveToken;
@@ -118,7 +126,7 @@ class DispositivoMensajero {
   }
 
   Future<bool> registrar({String? fidRecibido}) async {
-    if (!compatible || !_usarEmuladores) return false;
+    if (!compatible || (!_usarEmuladores && !_produccion)) return false;
 
     if (_procesando) return false;
 
@@ -198,7 +206,7 @@ class DispositivoMensajero {
         return false;
       }
 
-      if (NotificacionesFcm.instancia.habilitado) {
+      if (NotificacionesFcm.instancia.modoPruebas) {
         final claveSimulada = '${_claveToken}_${usuario.uid}';
         final tokenSimulado = await _preferencias.getString(claveSimulada);
 
@@ -244,7 +252,7 @@ class DispositivoMensajero {
   }
 
   Future<bool> desvincular() async {
-    if (!compatible || !_usarEmuladores) return true;
+    if (!compatible || (!_usarEmuladores && !_produccion)) return true;
 
     if (_procesando) return false;
 
@@ -256,10 +264,9 @@ class DispositivoMensajero {
     _vinculacionConfirmada = false;
 
     try {
-      final claves = [
-        '${_claveFid}_${usuario.uid}',
-        '${_claveToken}_${usuario.uid}',
-      ];
+      final claves = _produccion
+          ? ['${_claveFidProduccion}_${usuario.uid}']
+          : ['${_claveFid}_${usuario.uid}', '${_claveToken}_${usuario.uid}'];
 
       final identificadores = <String>{};
 

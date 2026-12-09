@@ -23,12 +23,26 @@ class NotificacionesFcm {
 
   bool _procesando = false;
 
+  static const bool _usarFcmProduccion = bool.fromEnvironment(
+    'STUDIO70_FCM_PRODUCCION',
+    defaultValue: false,
+  );
+
+  bool get modoPruebas => _usarEmuladores && _usarFcmPruebas && kDebugMode;
+
+  bool get modoProduccion =>
+      !_usarEmuladores &&
+      !_usarFcmPruebas &&
+      _usarFcmProduccion &&
+      kReleaseMode;
+
   bool get habilitado =>
-      _usarEmuladores &&
-      _usarFcmPruebas &&
-      kDebugMode &&
       !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.android;
+      defaultTargetPlatform == TargetPlatform.android &&
+      (modoPruebas || modoProduccion);
+
+  String get proyectoEsperado =>
+      modoPruebas ? 'studio-70-fcm-pruebas' : 'studio-70-d91e3';
 
   Future<String?> obtenerIdentificadorPrueba() async {
     if (!habilitado || _procesando) return null;
@@ -42,7 +56,7 @@ class NotificacionesFcm {
       etapa = 'verificar_proyecto';
       final app = Firebase.app();
 
-      if (app.options.projectId != 'studio-70-fcm-pruebas') {
+      if (app.options.projectId != proyectoEsperado) {
         throw StateError('Proyecto FCM no autorizado.');
       }
 
@@ -125,7 +139,7 @@ class NotificacionesFcm {
   void iniciarEscuchaIdentificador() {
     if (!habilitado || _escuchaIdentificador != null) return;
 
-    if (Firebase.app().options.projectId != 'studio-70-fcm-pruebas') {
+    if (Firebase.app().options.projectId != proyectoEsperado) {
       throw StateError('Proyecto FCM no autorizado.');
     }
 
@@ -153,7 +167,7 @@ class NotificacionesFcm {
   Future<void> iniciarRecepcion() async {
     if (!habilitado || _recepcion != null) return;
 
-    if (Firebase.app().options.projectId != 'studio-70-fcm-pruebas') {
+    if (Firebase.app().options.projectId != proyectoEsperado) {
       throw StateError('Proyecto FCM no autorizado.');
     }
 

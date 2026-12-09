@@ -310,7 +310,8 @@ class Inicio extends StatelessWidget {
 
                 const SizedBox(height: 25),
 
-                if (NotificacionesFcm.instancia.habilitado) ...[
+                if (NotificacionesFcm.instancia.modoPruebas &&
+                    NotificacionesFcm.instancia.habilitado) ...[
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.blue,
