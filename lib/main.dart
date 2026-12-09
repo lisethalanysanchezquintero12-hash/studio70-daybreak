@@ -20,6 +20,7 @@ import 'login_mensajero.dart';
 import 'registro_mensajero.dart';
 import 'login_cliente.dart';
 import 'panel_mensajero.dart';
+import 'acceso_documental_aspirante.dart';
 import 'cotizacion_prueba.dart';
 
 const bool usarEmuladores = bool.fromEnvironment(
@@ -450,8 +451,6 @@ class _RecuperarSesionState extends State<RecuperarSesion> {
     try {
       final usuario = FirebaseConexiones.auth.currentUser;
 
-      // CONSERVAR EL ACCESO WEB ACTUAL
-
       if (kIsWeb || usuario == null || usuario.isAnonymous) {
         if (!mounted) return;
 
@@ -462,48 +461,76 @@ class _RecuperarSesionState extends State<RecuperarSesion> {
         return;
       }
 
-      // VERIFICAR AUTORIZACION DEL MENSAJERO
+      final uid = usuario.uid;
 
-      final documento = await FirebaseConexiones.firestore
-          .collection('mensajeros')
-          .doc(usuario.uid)
-          .get(const GetOptions(source: Source.server))
-          .timeout(const Duration(seconds: 15));
+      bool autorizado = false;
 
-      final datos = documento.data();
+      try {
+        final documento = await FirebaseConexiones.firestore
+            .collection('mensajeros')
+            .doc(uid)
+            .get(const GetOptions(source: Source.server))
+            .timeout(const Duration(seconds: 15));
+
+        final datos = documento.data();
+
+        autorizado =
+            documento.exists &&
+            datos != null &&
+            datos['rol'] == 'mensajero' &&
+            datos['activo'] == true;
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied') {
+          rethrow;
+        }
+      }
 
       if (!mounted) return;
 
-      final autorizado =
-          FirebaseConexiones.auth.currentUser?.uid == usuario.uid &&
-          documento.exists &&
-          datos != null &&
-          datos['rol'] == 'mensajero' &&
-          datos['activo'] == true;
+      if (FirebaseConexiones.auth.currentUser?.uid != uid) {
+        throw StateError('La sesion ha cambiado.');
+      }
+
+      if (autorizado) {
+        setState(() {
+          _verificando = false;
+        });
+
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const PanelMensajero()));
+
+        return;
+      }
+
+      bool aspiranteAutorizado = false;
+
+      try {
+        final acceso = await AccesoDocumentalAspirante.consultar(uid)
+            .timeout(const Duration(seconds: 15));
+
+        aspiranteAutorizado = acceso['autorizado'] == true;
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied') {
+          rethrow;
+        }
+      }
+
+      if (!mounted) return;
+
+      if (FirebaseConexiones.auth.currentUser?.uid != uid) {
+        throw StateError('La sesion ha cambiado.');
+      }
 
       setState(() {
         _verificando = false;
       });
 
-      if (autorizado) {
-        debugPrint('STUDIO 70: Sesion del mensajero recuperada');
-
-        Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (context) => const PanelMensajero()));
-      }
-    } on FirebaseException catch (e) {
-      if (!mounted) return;
-
-      if (e.code == 'permission-denied') {
-        setState(() {
-          _verificando = false;
-        });
-      } else {
-        setState(() {
-          _verificando = false;
-          _error = true;
-        });
+      if (aspiranteAutorizado) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AccesoDocumentalAspirante(uid: uid),
+          ),
+        );
       }
     } catch (_) {
       if (!mounted) return;

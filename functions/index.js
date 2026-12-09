@@ -357,6 +357,34 @@ function onCallProtegidaStudio70(opciones, controlador) {
 
 // REGISTRO SEGURO DE CLIENTES
 // REGISTRO SEGURO DE ASPIRANTES MENSAJEROS
+const operacionesInscripcion =
+  require("./inscripciones_mensajeros")
+      .crearOperacionesInscripcion(db);
+
+exports.solicitarInscripcionMensajero = onCallProtegidaStudio70(
+    operacionesInscripcion.solicitar,
+);
+
+exports.consultarInscripcionesMensajeros = onCallProtegidaStudio70(
+    operacionesInscripcion.consultar,
+);
+
+exports.rechazarInscripcionMensajero = onCallProtegidaStudio70(
+    operacionesInscripcion.rechazar,
+);
+
+exports.aprobarInscripcionMensajero = onCallProtegidaStudio70(
+    async (request) => {
+      const app = getApp();
+      verificarAuthOperativo(app, db);
+
+      const aprobar = require("./aprobacion_inscripciones")
+          .crearAprobacionInscripcion(db, getAuth(app));
+
+      return aprobar(request);
+    },
+);
+
 exports.registrarAspiranteMensajero = onCallProtegidaStudio70(
     async (request) => {
       if (!request.auth) {
@@ -505,28 +533,11 @@ exports.registrarAspiranteMensajero = onCallProtegidaStudio70(
           };
         }
 
-        const fecha = FieldValue.serverTimestamp();
-
-        transaccion.create(aspiranteRef, {
-          uid,
-          nombre,
-          telefono,
-          correo: usuario.email,
-          municipio,
-          tipoVehiculo,
-          placa,
-          estadoCuenta: "pendiente",
-          activo: false,
-          disponible: false,
-          fechaCreacion: fecha,
-          ultimaActualizacion: fecha,
-        });
-
-        return {
-          exitoso: true,
-          creado: true,
-          estadoCuenta: "pendiente",
-        };
+        throw new HttpsError(
+            "permission-denied",
+            "Debes solicitar una inscripcion y esperar la autorizacion " +
+            "del administrador.",
+        );
       });
     },
 );
@@ -3456,4 +3467,103 @@ exports.consultarRecargasMensajero = onCallProtegidaStudio70(
 
 exports.consultarRecargasAdmin = onCallProtegidaStudio70(
     consultasBilletera.consultarPendientes,
+);
+
+exports.consultarAccesoAspirante = onCallProtegidaStudio70(
+    async (request) => {
+      if (!entornoOperativoAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Entorno operativo no autorizado.",
+        );
+      }
+
+      if (!request.auth) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const uid = request.auth.uid;
+      const token = request.auth.token;
+
+      if (
+        uid === "0kNQGzNnWnSGykVKbHrvgGTA1KR2" ||
+        token.firebase?.sign_in_provider !== "password"
+      ) {
+        throw new HttpsError(
+            "permission-denied",
+            "Cuenta no autorizada.",
+        );
+      }
+
+      const aspiranteRef = db.collection(
+          "aspirantes_mensajeros",
+      ).doc(uid);
+
+      const clienteRef = db.collection("clientes").doc(uid);
+      const mensajeroRef = db.collection("mensajeros").doc(uid);
+
+      return db.runTransaction(async (tx) => {
+        const [aspirante, cliente, mensajero] = await Promise.all([
+          tx.get(aspiranteRef),
+          tx.get(clienteRef),
+          tx.get(mensajeroRef),
+        ]);
+
+        if (!aspirante.exists || cliente.exists || mensajero.exists) {
+          return {autorizado: false};
+        }
+
+        const datos = aspirante.data();
+
+        if (
+          datos.uid !== uid ||
+          datos.estadoCuenta !== "pendiente" ||
+          datos.activo !== false ||
+          datos.disponible !== false ||
+          typeof datos.correo !== "string" ||
+          typeof token.email !== "string" ||
+          datos.correo.toLowerCase() !== token.email.toLowerCase()
+        ) {
+          return {autorizado: false};
+        }
+
+        if (datos.inscripcionId !== undefined) {
+          if (
+            typeof datos.inscripcionId !== "string" ||
+            !/^[a-f0-9]{64}$/.test(datos.inscripcionId) ||
+            uid !== "asp_" + datos.inscripcionId ||
+            datos.autorizadoPor !==
+              "0kNQGzNnWnSGykVKbHrvgGTA1KR2"
+          ) {
+            return {autorizado: false};
+          }
+
+          const inscripcion = await tx.get(
+              db.collection("inscripciones_mensajeros")
+                  .doc(datos.inscripcionId),
+          );
+
+          const registro = inscripcion.data();
+
+          if (
+            !inscripcion.exists ||
+            registro.estado !== "aprobada" ||
+            registro.aspiranteUid !== uid
+          ) {
+            return {autorizado: false};
+          }
+        } else if (uid.startsWith("asp_")) {
+          return {autorizado: false};
+        }
+
+        return {
+          autorizado: true,
+          correoVerificado: token.email_verified === true,
+          estadoCuenta: "pendiente",
+        };
+      });
+    },
 );

@@ -1,3 +1,4 @@
+import 'inscripciones_admin.dart';
 import 'recargas_admin.dart';
 import 'firebase_conexiones.dart';
 
@@ -102,6 +103,22 @@ class PanelAdmin extends StatelessWidget {
             foregroundColor: Colors.white,
             title: const Text('STUDIO 70 | ADMIN'),
             actions: [
+              IconButton(
+                icon: const Icon(Icons.person_add_alt_1, color: Colors.amber),
+                tooltip: 'Nuevos aspirantes',
+                onPressed: () {
+                  if (FirebaseConexiones.auth.currentUser?.uid != adminUid) {
+                    return;
+                  }
+
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const InscripcionesAdmin(),
+                    ),
+                  );
+                },
+              ),
+
               IconButton(
                 icon: const Icon(
                   Icons.logout,

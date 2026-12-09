@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+
+import 'firebase_conexiones.dart';
 
 class RegistroMensajero extends StatefulWidget {
   const RegistroMensajero({super.key});
@@ -12,16 +15,16 @@ class _RegistroMensajeroState extends State<RegistroMensajero> {
 
   final _nombre = TextEditingController();
   final _telefono = TextEditingController();
+  final _correo = TextEditingController();
   final _municipio = TextEditingController();
   final _placa = TextEditingController();
-  final _correo = TextEditingController();
-  final _contrasena = TextEditingController();
-  final _confirmacion = TextEditingController();
 
   String _vehiculo = 'moto';
+  String? _error;
 
-  bool _ocultarContrasena = true;
-  bool _ocultarConfirmacion = true;
+  bool _enviando = false;
+  bool _enviado = false;
+  bool _consentimiento = false;
 
   bool get _motorizado => _vehiculo == 'moto' || _vehiculo == 'carro';
 
@@ -29,11 +32,9 @@ class _RegistroMensajeroState extends State<RegistroMensajero> {
   void dispose() {
     _nombre.dispose();
     _telefono.dispose();
+    _correo.dispose();
     _municipio.dispose();
     _placa.dispose();
-    _correo.dispose();
-    _contrasena.dispose();
-    _confirmacion.dispose();
     super.dispose();
   }
 
@@ -55,24 +56,20 @@ class _RegistroMensajeroState extends State<RegistroMensajero> {
     required IconData icono,
     required String? Function(String?) validar,
     TextInputType teclado = TextInputType.text,
-    bool ocultar = false,
-    Widget? sufijo,
     int? maximo,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.only(bottom: 16),
       child: TextFormField(
         controller: controller,
+        enabled: !_enviando,
         keyboardType: teclado,
-        obscureText: ocultar,
         autocorrect: false,
-        enableSuggestions: !ocultar,
         maxLength: maximo,
         validator: validar,
         decoration: InputDecoration(
           labelText: etiqueta,
           prefixIcon: Icon(icono),
-          suffixIcon: sufijo,
           counterText: '',
           border: const OutlineInputBorder(),
         ),
@@ -80,21 +77,142 @@ class _RegistroMensajeroState extends State<RegistroMensajero> {
     );
   }
 
-  void _validarFormulario() {
+  Future<void> _enviarSolicitud() async {
+    if (_enviando || _enviado) return;
+
     FocusScope.of(context).unfocus();
 
-    if (!(_formulario.currentState?.validate() ?? false)) {
+    if (_formulario.currentState?.validate() != true) {
       return;
     }
 
-    _contrasena.clear();
-    _confirmacion.clear();
+    if (!_consentimiento) {
+      setState(() {
+        _error =
+            'Debes autorizar el uso de tus datos para revisar la solicitud.';
+      });
+      return;
+    }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Formulario validado. El registro de cuentas '
-          'todavia no esta habilitado.',
+    setState(() {
+      _enviando = true;
+      _error = null;
+    });
+
+    try {
+      final auth = FirebaseConexiones.auth;
+
+      if (auth.currentUser == null) {
+        await auth.signInAnonymously();
+      }
+
+      if (!mounted) return;
+
+      final usuario = auth.currentUser;
+
+      if (usuario == null || !usuario.isAnonymous) {
+        setState(() {
+          _error = 'Cierra tu sesion actual antes de realizar una inscripcion.';
+        });
+        return;
+      }
+
+      final resultado = await FirebaseConexiones.funciones
+          .httpsCallable('solicitarInscripcionMensajero')
+          .call({
+            'nombre': _nombre.text.trim(),
+            'telefono': _telefono.text.trim(),
+            'correo': _correo.text.trim().toLowerCase(),
+            'municipio': _municipio.text.trim(),
+            'tipoVehiculo': _vehiculo,
+            'consentimiento': _consentimiento,
+            'placa': _motorizado ? _placa.text.trim().toUpperCase() : '',
+          });
+
+      if (!mounted) return;
+
+      if (auth.currentUser?.uid != usuario.uid) {
+        throw StateError('La sesion cambio.');
+      }
+
+      final datos = resultado.data;
+
+      if (datos is! Map || datos['exitoso'] != true) {
+        throw StateError('Respuesta incorrecta.');
+      }
+
+      _nombre.clear();
+      _telefono.clear();
+      _correo.clear();
+      _municipio.clear();
+      _placa.clear();
+
+      setState(() {
+        _enviado = true;
+        _error = null;
+      });
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _error = switch (e.code) {
+          'resource-exhausted' =>
+            'Has alcanzado el limite de solicitudes. Intenta mas tarde.',
+          'invalid-argument' => 'Revisa los datos del formulario.',
+          'permission-denied' => 'No fue posible autorizar la solicitud.',
+          _ => 'No fue posible confirmar el envio. Intenta nuevamente.',
+        };
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _error = 'No fue posible confirmar el envio. Revisa tu conexion.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _enviando = false);
+      }
+    }
+  }
+
+  Widget _confirmacion() {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.check_circle_outline,
+              color: Colors.green,
+              size: 90,
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Solicitud recibida',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Tu inscripcion sera revisada por nuestro equipo. '
+              'Si es autorizada, nos comunicaremos contigo '
+              'para entregarte los datos de acceso.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'No necesitas crear una cuenta ni enviar documentos '
+              'hasta recibir nuestra autorizacion.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Volver al inicio'),
+            ),
+          ],
         ),
       ),
     );
@@ -102,213 +220,192 @@ class _RegistroMensajeroState extends State<RegistroMensajero> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Quiero ser mensajero')),
-      body: SafeArea(
-        child: Form(
-          key: _formulario,
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              const Icon(Icons.delivery_dining, size: 76),
-              const SizedBox(height: 12),
-              Text(
-                'Forma parte de STUDIO 70',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Completa tus datos para solicitar una cuenta.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
+    return PopScope(
+      canPop: !_enviando,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Quiero ser mensajero')),
+        body: SafeArea(
+          child: _enviado
+              ? _confirmacion()
+              : Form(
+                  key: _formulario,
+                  child: ListView(
+                    padding: const EdgeInsets.all(20),
+                    children: [
+                      Center(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: Image.asset(
+                            'assets/branding/studio70_logo.png',
+                            width: 180,
+                            height: 180,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Text(
+                        'Forma parte de STUDIO 70',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Completa tus datos para solicitar tu ingreso. '
+                        'Nuestro equipo revisara tu inscripcion.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 24),
+                      _campo(
+                        controller: _nombre,
+                        etiqueta: 'Nombre completo',
+                        icono: Icons.person_outline,
+                        maximo: 100,
+                        validar: (v) => _validarTexto(v, 3, 100),
+                      ),
+                      _campo(
+                        controller: _telefono,
+                        etiqueta: 'Numero de WhatsApp',
+                        icono: Icons.phone_outlined,
+                        teclado: TextInputType.phone,
+                        maximo: 10,
+                        validar: (v) {
+                          if (!RegExp(r'^3[0-9]{9}$')
+                              .hasMatch((v ?? '').trim())) {
+                            return 'Ingresa un celular colombiano valido.';
+                          }
+                          return null;
+                        },
+                      ),
+                      _campo(
+                        controller: _correo,
+                        etiqueta: 'Correo electronico',
+                        icono: Icons.email_outlined,
+                        teclado: TextInputType.emailAddress,
+                        maximo: 254,
+                        validar: (v) {
+                          final correo = (v ?? '').trim();
 
-              _campo(
-                controller: _nombre,
-                etiqueta: 'Nombre completo',
-                icono: Icons.person_outline,
-                maximo: 100,
-                validar: (v) => _validarTexto(v, 3, 100),
-              ),
+                          if (_validarTexto(correo, 5, 254) != null ||
+                              !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                                  .hasMatch(correo)) {
+                            return 'Ingresa un correo valido.';
+                          }
 
-              _campo(
-                controller: _telefono,
-                etiqueta: 'Numero de celular',
-                icono: Icons.phone_outlined,
-                teclado: TextInputType.phone,
-                maximo: 10,
-                validar: (v) {
-                  if (!RegExp(r'^3[0-9]{9}$').hasMatch((v ?? '').trim())) {
-                    return 'Ingresa un celular colombiano valido.';
-                  }
-                  return null;
-                },
-              ),
+                          return null;
+                        },
+                      ),
+                      _campo(
+                        controller: _municipio,
+                        etiqueta: 'Municipio',
+                        icono: Icons.location_on_outlined,
+                        maximo: 80,
+                        validar: (v) => _validarTexto(v, 2, 80),
+                      ),
+                      DropdownButtonFormField<String>(
+                        initialValue: _vehiculo,
+                        decoration: const InputDecoration(
+                          labelText: 'Tipo de vehiculo',
+                          prefixIcon: Icon(Icons.delivery_dining),
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'moto',
+                            child: Text('Motocicleta'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'bicicleta',
+                            child: Text('Bicicleta'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'carro',
+                            child: Text('Automovil'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'a_pie',
+                            child: Text('A pie'),
+                          ),
+                        ],
+                        onChanged: _enviando
+                            ? null
+                            : (valor) {
+                                if (valor == null) return;
 
-              _campo(
-                controller: _municipio,
-                etiqueta: 'Municipio',
-                icono: Icons.location_city_outlined,
-                maximo: 80,
-                validar: (v) => _validarTexto(v, 2, 80),
-              ),
+                                setState(() {
+                                  _vehiculo = valor;
 
-              DropdownButtonFormField<String>(
-                initialValue: _vehiculo,
-                decoration: const InputDecoration(
-                  labelText: 'Tipo de vehiculo',
-                  prefixIcon: Icon(Icons.two_wheeler),
-                  border: OutlineInputBorder(),
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'moto', child: Text('Moto')),
-                  DropdownMenuItem(
-                    value: 'bicicleta',
-                    child: Text('Bicicleta'),
+                                  if (!_motorizado) {
+                                    _placa.clear();
+                                  }
+                                });
+                              },
+                      ),
+                      const SizedBox(height: 16),
+                      if (_motorizado)
+                        _campo(
+                          controller: _placa,
+                          etiqueta: 'Placa del vehiculo',
+                          icono: Icons.badge_outlined,
+                          maximo: 6,
+                          validar: (v) {
+                            if (!RegExp(r'^[A-Z]{3}[0-9]{2}[A-Z0-9]$')
+                                .hasMatch((v ?? '').trim().toUpperCase())) {
+                              return 'Ingresa una placa valida.';
+                            }
+
+                            return null;
+                          },
+                        ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _consentimiento,
+                        onChanged: _enviando
+                            ? null
+                            : (valor) {
+                                setState(() {
+                                  _consentimiento = valor == true;
+                                });
+                              },
+                        title: const Text(
+                          'Autorizo a Studio 70 a utilizar estos datos '
+                          'para revisar mi inscripcion y contactarme.',
+                        ),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      FilledButton.icon(
+                        onPressed: _enviando ? null : _enviarSolicitud,
+                        icon: _enviando
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.send_outlined),
+                        label: Text(
+                          _enviando ? 'ENVIANDO...' : 'ENVIAR SOLICITUD',
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        'La inscripcion no garantiza la aprobacion '
+                        'como mensajero.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ),
-                  DropdownMenuItem(value: 'carro', child: Text('Carro')),
-                  DropdownMenuItem(value: 'a_pie', child: Text('A pie')),
-                ],
-                onChanged: (valor) {
-                  if (valor == null) return;
-
-                  setState(() {
-                    _vehiculo = valor;
-
-                    if (!_motorizado) {
-                      _placa.clear();
-                    }
-                  });
-                },
-              ),
-
-              const SizedBox(height: 14),
-
-              if (_motorizado)
-                _campo(
-                  controller: _placa,
-                  etiqueta: 'Placa del vehiculo',
-                  icono: Icons.badge_outlined,
-                  maximo: 6,
-                  validar: (v) {
-                    final placa = (v ?? '').trim().toUpperCase();
-
-                    if (!RegExp(r'^[A-Z]{3}[0-9]{2}[A-Z0-9]$')
-                        .hasMatch(placa)) {
-                      return 'Ingresa una placa valida.';
-                    }
-
-                    return null;
-                  },
                 ),
-
-              _campo(
-                controller: _correo,
-                etiqueta: 'Correo electronico',
-                icono: Icons.email_outlined,
-                teclado: TextInputType.emailAddress,
-                maximo: 254,
-                validar: (v) {
-                  final correo = (v ?? '').trim();
-
-                  if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(correo)) {
-                    return 'Ingresa un correo valido.';
-                  }
-
-                  return null;
-                },
-              ),
-
-              _campo(
-                controller: _contrasena,
-                etiqueta: 'Contrasena',
-                icono: Icons.lock_outline,
-                ocultar: _ocultarContrasena,
-                maximo: 128,
-                validar: (v) {
-                  if ((v ?? '').length < 8) {
-                    return 'Usa al menos 8 caracteres.';
-                  }
-
-                  return null;
-                },
-                sufijo: IconButton(
-                  tooltip: 'Mostrar u ocultar contrasena',
-                  icon: Icon(
-                    _ocultarContrasena
-                        ? Icons.visibility_off
-                        : Icons.visibility,
-                  ),
-                  onPressed: () {
-                    setState(() {
-                      _ocultarContrasena = !_ocultarContrasena;
-                    });
-                  },
-                ),
-              ),
-
-              _campo(
-                controller: _confirmacion,
-                etiqueta: 'Confirmar contrasena',
-                icono: Icons.lock_outline,
-                ocultar: _ocultarConfirmacion,
-                maximo: 128,
-                validar: (v) {
-                  if (v != _contrasena.text) {
-                    return 'Las contrasenas no coinciden.';
-                  }
-
-                  return null;
-                },
-                sufijo: IconButton(
-                  tooltip: 'Mostrar u ocultar confirmacion',
-                  icon: Icon(
-                    _ocultarConfirmacion
-                        ? Icons.visibility_off
-                        : Icons.visibility,
-                  ),
-                  onPressed: () {
-                    setState(() {
-                      _ocultarConfirmacion = !_ocultarConfirmacion;
-                    });
-                  },
-                ),
-              ),
-
-              const SizedBox(height: 8),
-
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text(
-                    'Tu cuenta debera ser aprobada por un '
-                    'administrador. Despues podras cargar tus '
-                    'documentos. No podras recibir servicios '
-                    'hasta completar ambas aprobaciones.',
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              FilledButton.icon(
-                onPressed: _validarFormulario,
-                icon: const Icon(Icons.person_add_alt_1),
-                label: const Text('Validar formulario'),
-              ),
-
-              const SizedBox(height: 12),
-
-              const Text(
-                'Registro en preparacion. Todavia no se '
-                'crearan cuentas ni se enviaran datos.',
-                textAlign: TextAlign.center,
-              ),
-
-              const SizedBox(height: 20),
-            ],
-          ),
         ),
       ),
     );

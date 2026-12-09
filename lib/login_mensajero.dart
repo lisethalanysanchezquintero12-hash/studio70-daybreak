@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'panel_mensajero.dart';
+import 'acceso_documental_aspirante.dart';
 
 class LoginMensajero extends StatefulWidget {
   const LoginMensajero({super.key});
@@ -66,6 +67,24 @@ class _LoginMensajeroState extends State<LoginMensajero> {
           datos == null ||
           datos['rol'] != 'mensajero' ||
           datos['activo'] != true) {
+        final acceso = await AccesoDocumentalAspirante.consultar(uid);
+
+        if (FirebaseConexiones.auth.currentUser?.uid != uid) {
+          throw StateError('La sesion ha cambiado.');
+        }
+
+        if (acceso['autorizado'] == true) {
+          if (!mounted) return;
+
+          await Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => AccesoDocumentalAspirante(uid: uid),
+            ),
+          );
+
+          return;
+        }
+
         await FirebaseConexiones.auth.signOut();
         autenticado = false;
 
