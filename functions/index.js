@@ -66,8 +66,8 @@ setGlobalOptions({
   region: "us-central1",
 });
 
-const googleRoutesKey = defineSecret("GOOGLE_ROUTES_API_KEY");
-const googlePlacesKey = defineSecret("GOOGLE_PLACES_API_KEY");
+const {obtenerCabecerasGoogle} = require("./google_oauth");
+
 const cedulaHmacKey = defineSecret("CEDULA_HMAC_KEY");
 
 // TARIFAS STUDIO 70
@@ -135,7 +135,7 @@ async function verificarUbicacion(placeId, sessionToken = null) {
   const respuesta = await fetch(url, {
     method: "GET",
     headers: {
-      "X-Goog-Api-Key": googlePlacesKey.value(),
+      ...(await obtenerCabecerasGoogle()),
       "X-Goog-FieldMask":
         "id,formattedAddress,location,addressComponents",
     },
@@ -676,7 +676,7 @@ exports.registrarCliente = onCallProtegidaStudio70(
 
 exports.cotizarServicio = onCallProtegidaStudio70(
     {
-      secrets: [googleRoutesKey, googlePlacesKey],
+
       timeoutSeconds: 30,
       memory: "256MiB",
       maxInstances: 3,
@@ -726,7 +726,7 @@ exports.cotizarServicio = onCallProtegidaStudio70(
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "X-Goog-Api-Key": googleRoutesKey.value(),
+            ...(await obtenerCabecerasGoogle()),
             "X-Goog-FieldMask":
             "routes.distanceMeters,routes.duration," +
             "routes.polyline.encodedPolyline",
@@ -748,8 +748,7 @@ exports.cotizarServicio = onCallProtegidaStudio70(
                 },
               },
             },
-            travelMode: "DRIVE",
-            routingPreference: "TRAFFIC_UNAWARE",
+            travelMode: "TWO_WHEELER",
             computeAlternativeRoutes: false,
             polylineQuality: "OVERVIEW",
             polylineEncoding: "ENCODED_POLYLINE",
@@ -2461,7 +2460,7 @@ async function controlarConsumoPlaces(uid) {
 
 exports.buscarDirecciones = onCallProtegidaStudio70(
     {
-      secrets: [googlePlacesKey],
+
       timeoutSeconds: 20,
       memory: "256MiB",
       maxInstances: 3,
@@ -2508,7 +2507,7 @@ exports.buscarDirecciones = onCallProtegidaStudio70(
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                "X-Goog-Api-Key": googlePlacesKey.value(),
+                ...(await obtenerCabecerasGoogle()),
                 "X-Goog-FieldMask":
               "suggestions.placePrediction.placeId," +
               "suggestions.placePrediction.text.text",
@@ -2585,7 +2584,7 @@ exports.buscarDirecciones = onCallProtegidaStudio70(
 
 exports.obtenerUbicacion = onCallProtegidaStudio70(
     {
-      secrets: [googlePlacesKey],
+
       timeoutSeconds: 20,
       memory: "256MiB",
       maxInstances: 3,
