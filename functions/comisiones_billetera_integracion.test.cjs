@@ -60,6 +60,10 @@ function referencia(coleccion, id) {
 }
 
 function ejecutar(funcion, uid, data) {
+  if (funcion === funciones.aceptarServicio) {
+    data = {versionMultiservicio: 1, ...data};
+  }
+
   return funcion.run({
     auth: {uid},
     data,
@@ -318,7 +322,7 @@ test("05 - No se puede entregar sin recoger el paquete", async () => {
 });
 
 // PRUEBA 6
-test("06 - Un mensajero ocupado no puede aceptar otro pedido", async () => {
+test("06 - APK anterior no puede aceptar nuevos pedidos", async () => {
   assert.ok(ganador);
 
   const cotizacion = await crearCotizacion();
@@ -335,7 +339,7 @@ test("06 - Un mensajero ocupado no puede aceptar otro pedido", async () => {
       ejecutar(
           funciones.aceptarServicio,
           ganador,
-          {servicioId: pedido.solicitudId},
+          {servicioId: pedido.solicitudId, versionMultiservicio: 0},
       ),
       {code: "failed-precondition"},
   );
@@ -544,7 +548,7 @@ test("10 - Saldo exacto permite aceptar y quedar en cero", async () => {
   assert.equal(await consultarSaldo(uid), 1200);
 });
 
-test("11 - Dos servicios simultaneos generan un solo cobro", async () => {
+test("11 - Dos servicios simultaneos generan dos cobros", async () => {
   const uid = ganador;
 
   await actualizarGPS(uid);
@@ -566,17 +570,17 @@ test("11 - Dos servicios simultaneos generan un solo cobro", async () => {
 
   assert.equal(
       resultados.filter((r) => r.status === "fulfilled").length,
-      1,
+      2,
   );
 
   assert.equal(
       resultados.filter((r) => r.status === "rejected").length,
-      1,
+      0,
   );
 
   assert.equal(
       await consultarSaldo(uid),
-      saldoInicial - 1200,
+      saldoInicial - 2400,
   );
 
   const movimientos = await Promise.all(
@@ -586,6 +590,156 @@ test("11 - Dos servicios simultaneos generan un solo cobro", async () => {
 
   assert.equal(
       movimientos.filter((m) => m.exists).length,
-      1,
+      2,
   );
+});
+
+test("12 - Capacidad real, comisiones y liberacion", async () => {
+  const uid = "multiservicio-" + prefijo;
+
+  await crearMensajero(uid);
+
+  await db.collection("billeteras_mensajeros")
+      .doc(uid).update({saldo: 30000});
+
+  const ids = [];
+
+  for (let i = 0; i < 11; i++) {
+    ids.push(await nuevoServicioFinanciero());
+  }
+
+  for (const id of ids.slice(0, 10)) {
+    await actualizarGPS(uid);
+
+    const resultado = await ejecutar(
+        funciones.aceptarServicio,
+        uid,
+        {servicioId: id},
+    );
+
+    assert.equal(resultado.exitoso, true);
+  }
+
+  const perfil = db.collection("mensajeros").doc(uid);
+
+  let datos = (await perfil.get()).data();
+
+  assert.equal(datos.serviciosActivosIds.length, 10);
+  assert.equal(new Set(datos.serviciosActivosIds).size, 10);
+  assert.equal(await consultarSaldo(uid), 18000);
+
+  assert.deepEqual(
+      new Set(datos.serviciosActivosIds),
+      new Set(ids.slice(0, 10)),
+  );
+
+  assert.equal(
+      Object.keys(datos.clientesPorServicioActivo).length,
+      10,
+  );
+
+  assert.deepEqual(datos.clientesGpsAutorizados, [cliente]);
+
+  await actualizarGPS(uid);
+
+  await assert.rejects(
+      ejecutar(funciones.aceptarServicio, uid, {
+        servicioId: ids[10],
+      }),
+      {code: "failed-precondition"},
+  );
+
+  assert.equal(await consultarSaldo(uid), 18000);
+
+  const movimiento11 = await db
+      .collection("movimientos_billetera")
+      .doc("comision_" + ids[10]).get();
+
+  assert.equal(movimiento11.exists, false);
+
+  const pendiente = await db.collection("solicitudes")
+      .doc(ids[10]).get();
+
+  assert.equal(pendiente.data().estado, "pendiente");
+
+  // Reintento cuando ya tiene diez servicios.
+  await ejecutar(funciones.aceptarServicio, uid, {
+    servicioId: ids[0],
+  });
+
+  assert.equal(await consultarSaldo(uid), 18000);
+
+  // Finalizar exclusivamente el primer servicio.
+  for (const estado of ["recogido", "en_camino", "entregado"]) {
+    await ejecutar(
+        funciones.actualizarEstadoServicio,
+        uid,
+        {
+          servicioId: ids[0],
+          nuevoEstado: estado,
+        },
+    );
+  }
+
+  datos = (await perfil.get()).data();
+
+  assert.equal(datos.serviciosActivosIds.length, 9);
+  assert.equal(datos.serviciosActivosIds.includes(ids[0]), false);
+  assert.equal(datos.servicioActualId, ids[1]);
+  assert.equal(datos.disponible, true);
+  assert.equal(await consultarSaldo(uid), 18000);
+
+  assert.equal(
+      Object.hasOwn(datos.clientesPorServicioActivo, ids[0]),
+      false,
+  );
+
+  // El mismo cliente conserva otros pedidos activos.
+  assert.deepEqual(datos.clientesGpsAutorizados, [cliente]);
+
+  await actualizarGPS(uid);
+
+  await ejecutar(funciones.aceptarServicio, uid, {
+    servicioId: ids[10],
+  });
+
+  datos = (await perfil.get()).data();
+
+  assert.equal(datos.serviciosActivosIds.length, 10);
+  assert.equal(await consultarSaldo(uid), 16800);
+
+  // No disponible voluntariamente, conservando sus servicios.
+  await perfil.update({disponible: false});
+
+  for (const id of ids.slice(1)) {
+    for (const estado of ["recogido", "en_camino", "entregado"]) {
+      await ejecutar(
+          funciones.actualizarEstadoServicio,
+          uid,
+          {
+            servicioId: id,
+            nuevoEstado: estado,
+          },
+      );
+    }
+  }
+
+  datos = (await perfil.get()).data();
+
+  assert.deepEqual(datos.serviciosActivosIds, []);
+  assert.equal(datos.servicioActualId, null);
+  assert.equal(datos.disponible, false);
+  assert.deepEqual(datos.clientesGpsAutorizados, []);
+  assert.deepEqual(datos.clientesPorServicioActivo, {});
+  assert.equal(await consultarSaldo(uid), 16800);
+
+  for (const id of ids) {
+    const movimiento = await db
+        .collection("movimientos_billetera")
+        .doc("comision_" + id).get();
+
+    assert.equal(movimiento.exists, true);
+    assert.equal(movimiento.data().monto, 1200);
+    assert.equal(movimiento.data().mensajeroId, uid);
+  }
 });

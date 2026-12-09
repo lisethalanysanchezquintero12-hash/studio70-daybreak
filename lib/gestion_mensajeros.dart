@@ -1,3 +1,5 @@
+import 'capacidad_admin_mensajeros.dart';
+
 import 'dart:async';
 
 import 'firebase_conexiones.dart';
@@ -28,9 +30,7 @@ class GestionMensajeros extends StatelessWidget {
   static bool get _administradorAutorizado {
     final usuario = FirebaseConexiones.auth.currentUser;
 
-    return usuario != null &&
-        !usuario.isAnonymous &&
-        usuario.uid == adminUid;
+    return usuario != null && !usuario.isAnonymous && usuario.uid == adminUid;
   }
 
   Future<void> _abrirDialogoAdministrativo(
@@ -77,13 +77,9 @@ class GestionMensajeros extends StatelessWidget {
         onDone: revocar,
       );
 
-      await inicio.future.timeout(
-        const Duration(seconds: 5),
-      );
+      await inicio.future.timeout(const Duration(seconds: 5));
 
-      if (revocada ||
-          !_administradorAutorizado ||
-          !context.mounted) {
+      if (revocada || !_administradorAutorizado || !context.mounted) {
         return;
       }
 
@@ -94,9 +90,7 @@ class GestionMensajeros extends StatelessWidget {
           if (revocada || !_administradorAutorizado) {
             return AlertDialog(
               title: const Text('Acceso restringido'),
-              content: const Text(
-                'La sesion administrativa ya no es valida.',
-              ),
+              content: const Text('La sesion administrativa ya no es valida.'),
               actions: [
                 TextButton(
                   onPressed: () {
@@ -120,9 +114,8 @@ class GestionMensajeros extends StatelessWidget {
           !revocada &&
           _administradorAutorizado &&
           context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(mensaje)),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(mensaje)));
       }
     } catch (_) {
       revocar();
@@ -140,13 +133,12 @@ class GestionMensajeros extends StatelessWidget {
       return 'Inactivo';
     }
 
-    if (datos['servicioActualId'] != null &&
-        datos['servicioActualId'].toString().isNotEmpty) {
-      return 'Ocupado';
+    if (capacidadDisponibleAdmin(datos)) {
+      return 'Disponible';
     }
 
-    if (datos['disponible'] == true) {
-      return 'Disponible';
+    if (tieneServiciosAdmin(datos)) {
+      return 'Ocupado';
     }
 
     return 'No disponible';
@@ -250,8 +242,8 @@ class GestionMensajeros extends StatelessWidget {
 
             dato(
               Icons.inventory_2_outlined,
-              'Servicio actual',
-              datos['servicioActualId']?.toString() ?? 'Sin servicio activo',
+              'Servicios activos',
+              resumenServiciosAdmin(datos),
             ),
 
             const Divider(),
@@ -263,16 +255,16 @@ class GestionMensajeros extends StatelessWidget {
                   backgroundColor: amarillo,
                   foregroundColor: Colors.black,
                 ),
-                onPressed: estado == 'Ocupado'
+                onPressed: tieneServiciosAdmin(datos)
                     ? null
                     : () => _abrirDialogoAdministrativo(
-                          context,
-                          (_) => _EditarMensajero(
-                            mensajeroId: documento.id,
-                            datos: datos,
-                          ),
-                          'Mensajero actualizado correctamente.',
+                        context,
+                        (_) => _EditarMensajero(
+                          mensajeroId: documento.id,
+                          datos: datos,
                         ),
+                        'Mensajero actualizado correctamente.',
+                      ),
                 icon: const Icon(Icons.edit),
                 label: const Text('Editar mensajero'),
               ),
@@ -287,17 +279,17 @@ class GestionMensajeros extends StatelessWidget {
                       : Colors.green.shade700,
                   foregroundColor: Colors.white,
                 ),
-                onPressed: estado == 'Ocupado'
+                onPressed: tieneServiciosAdmin(datos)
                     ? null
                     : () => _abrirDialogoAdministrativo(
-                          context,
-                          (_) => _CambiarEstadoMensajero(
-                            mensajeroId: documento.id,
-                            nombre: datos['nombre']?.toString() ?? 'Mensajero',
-                            activo: datos['activo'] != true,
-                          ),
-                          'Estado actualizado correctamente.',
+                        context,
+                        (_) => _CambiarEstadoMensajero(
+                          mensajeroId: documento.id,
+                          nombre: datos['nombre']?.toString() ?? 'Mensajero',
+                          activo: datos['activo'] != true,
                         ),
+                        'Estado actualizado correctamente.',
+                      ),
                 icon: Icon(
                   datos['activo'] == true ? Icons.block : Icons.check_circle,
                 ),
@@ -411,9 +403,9 @@ class GestionMensajeros extends StatelessWidget {
               ),
             ],
 
-            if (estado == 'Ocupado')
+            if (tieneServiciosAdmin(datos))
               const Text(
-                'Finaliza el servicio activo antes de suspender la cuenta.',
+                'Finaliza todos los servicios activos antes de suspender la cuenta.',
               ),
             const SizedBox(height: 12),
             Text(
@@ -462,12 +454,12 @@ class GestionMensajeros extends StatelessWidget {
         }
 
         if (authSnapshot.connectionState == ConnectionState.done ||
-              authSnapshot.hasError ||
-              authSnapshot.data == null ||
-              authSnapshot.data!.isAnonymous ||
-              authSnapshot.data!.uid != adminUid ||
-              FirebaseConexiones.auth.currentUser?.uid != adminUid ||
-              FirebaseConexiones.auth.currentUser?.isAnonymous != false) {
+            authSnapshot.hasError ||
+            authSnapshot.data == null ||
+            authSnapshot.data!.isAnonymous ||
+            authSnapshot.data!.uid != adminUid ||
+            FirebaseConexiones.auth.currentUser?.uid != adminUid ||
+            FirebaseConexiones.auth.currentUser?.isAnonymous != false) {
           return Scaffold(
             appBar: AppBar(title: const Text('Acceso restringido')),
             body: const Center(
@@ -672,8 +664,7 @@ class GestionMensajeros extends StatelessWidget {
   }
 }
 
-mixin _SesionDialogoAdministrativo<T extends StatefulWidget>
-    on State<T> {
+mixin _SesionDialogoAdministrativo<T extends StatefulWidget> on State<T> {
   StreamSubscription<User?>? _escuchaAdministrativa;
 
   bool _sesionRevocada = false;
@@ -687,10 +678,7 @@ mixin _SesionDialogoAdministrativo<T extends StatefulWidget>
   }
 
   bool get _sesionAdministrativaVigente =>
-      mounted &&
-      !_sesionRevocada &&
-      _sesionConfirmada &&
-      _administradorActual;
+      mounted && !_sesionRevocada && _sesionConfirmada && _administradorActual;
 
   void limpiarDatosAdministrativos();
 
@@ -703,8 +691,7 @@ mixin _SesionDialogoAdministrativo<T extends StatefulWidget>
       return;
     }
 
-    _escuchaAdministrativa =
-        FirebaseConexiones.auth.authStateChanges().listen(
+    _escuchaAdministrativa = FirebaseConexiones.auth.authStateChanges().listen(
       (usuario) {
         if (usuario == null ||
             usuario.isAnonymous ||
@@ -714,9 +701,7 @@ mixin _SesionDialogoAdministrativo<T extends StatefulWidget>
           return;
         }
 
-        if (mounted &&
-            !_sesionRevocada &&
-            !_sesionConfirmada) {
+        if (mounted && !_sesionRevocada && !_sesionConfirmada) {
           setState(() => _sesionConfirmada = true);
         }
       },
@@ -758,8 +743,7 @@ mixin _SesionDialogoAdministrativo<T extends StatefulWidget>
       return;
     }
 
-    if (resultado == true &&
-        !_verificarOperacionAdministrativa()) {
+    if (resultado == true && !_verificarOperacionAdministrativa()) {
       return;
     }
 
@@ -772,16 +756,10 @@ mixin _SesionDialogoAdministrativo<T extends StatefulWidget>
 
   Widget _dialogoSinAutorizacion() {
     final esperando =
-        !_sesionRevocada &&
-        !_sesionConfirmada &&
-        _administradorActual;
+        !_sesionRevocada && !_sesionConfirmada && _administradorActual;
 
     return AlertDialog(
-      title: Text(
-        esperando
-            ? 'Verificando acceso'
-            : 'Acceso restringido',
-      ),
+      title: Text(esperando ? 'Verificando acceso' : 'Acceso restringido'),
       content: Text(
         esperando
             ? 'Verificando la sesion administrativa.'
@@ -819,7 +797,8 @@ class _RegistroMensajero extends StatefulWidget {
   State<_RegistroMensajero> createState() => _RegistroMensajeroState();
 }
 
-class _RegistroMensajeroState extends State<_RegistroMensajero> with _SesionDialogoAdministrativo<_RegistroMensajero> {
+class _RegistroMensajeroState extends State<_RegistroMensajero>
+    with _SesionDialogoAdministrativo<_RegistroMensajero> {
   final _form = GlobalKey<FormState>();
   final _nombre = TextEditingController();
   final _correo = TextEditingController();
@@ -1012,7 +991,8 @@ class _CambiarEstadoMensajero extends StatefulWidget {
       _CambiarEstadoMensajeroState();
 }
 
-class _CambiarEstadoMensajeroState extends State<_CambiarEstadoMensajero> with _SesionDialogoAdministrativo<_CambiarEstadoMensajero> {
+class _CambiarEstadoMensajeroState extends State<_CambiarEstadoMensajero>
+    with _SesionDialogoAdministrativo<_CambiarEstadoMensajero> {
   bool _guardando = false;
   String? _error;
 
@@ -1114,7 +1094,8 @@ class _EditarMensajero extends StatefulWidget {
   State<_EditarMensajero> createState() => _EditarMensajeroState();
 }
 
-class _EditarMensajeroState extends State<_EditarMensajero> with _SesionDialogoAdministrativo<_EditarMensajero> {
+class _EditarMensajeroState extends State<_EditarMensajero>
+    with _SesionDialogoAdministrativo<_EditarMensajero> {
   final _form = GlobalKey<FormState>();
   final _nombre = TextEditingController();
   final _correo = TextEditingController();

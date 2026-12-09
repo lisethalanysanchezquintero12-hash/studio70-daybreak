@@ -1265,10 +1265,24 @@ exports.aceptarServicio = onCallProtegidaStudio70(
                 };
               }
 
+              // VALIDAR COMPATIBILIDAD DEL CLIENTE
+              if (datos.versionMultiservicio !== 1) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Actualiza STUDIO 70 para aceptar nuevos servicios.",
+                );
+              }
+
               // VALIDAR DISPONIBILIDAD DEL MENSAJERO
 
+              const {
+                tieneCapacidad,
+                agregarServicioActivo,
+                camposServiciosActivos,
+              } = require("./capacidad_mensajeros");
+
               if (mensajero.disponible !== true ||
-            mensajero.servicioActualId) {
+                  !tieneCapacidad(mensajero)) {
                 throw new HttpsError(
                     "failed-precondition",
                     "No estas disponible para otro servicio.",
@@ -1393,9 +1407,18 @@ exports.aceptarServicio = onCallProtegidaStudio70(
 
               // MARCAR MENSAJERO COMO OCUPADO
 
+              const activos = agregarServicioActivo(
+                  mensajero, servicioId,
+              );
+
               transaction.update(mensajeroRef, {
-                disponible: false,
-                servicioActualId: servicioId,
+                disponible: true,
+                ...camposServiciosActivos(activos),
+                ...require("./autorizacion_gps_multiservicio").
+                    camposAutorizacionGps(
+                        mensajero, activos,
+                        servicioId, solicitud.usuarioId,
+                    ),
 
                 ultimaActualizacion:
               FieldValue.serverTimestamp(),
@@ -1543,8 +1566,13 @@ exports.actualizarEstadoServicio = onCallProtegidaStudio70(
                 };
               }
 
-              if (mensajero.servicioActualId !==
-            servicioId) {
+              const {
+                tieneServicioActivo,
+                retirarServicioActivo,
+                camposServiciosActivos,
+              } = require("./capacidad_mensajeros");
+
+              if (!tieneServicioActivo(mensajero, servicioId)) {
                 throw new HttpsError(
                     "failed-precondition",
                     "Este no es tu servicio actual.",
@@ -1606,9 +1634,20 @@ exports.actualizarEstadoServicio = onCallProtegidaStudio70(
               // LIBERAR MENSAJERO AL FINALIZAR
 
               if (nuevoEstado === "entregado") {
+                const activos = retirarServicioActivo(
+                    mensajero, servicioId,
+                );
+
                 transaction.update(mensajeroRef, {
-                  disponible: true,
-                  servicioActualId: null,
+                  disponible: mensajero.activo === true &&
+                    (mensajero.disponible === true ||
+                    mensajero.serviciosActivosIds === undefined),
+                  ...camposServiciosActivos(activos),
+                  ...require("./autorizacion_gps_multiservicio").
+                      camposAutorizacionGps(
+                          mensajero, activos,
+                          servicioId, solicitud.usuarioId,
+                      ),
                   ultimaActualizacion:
                 FieldValue.serverTimestamp(),
                 });
@@ -2022,7 +2061,10 @@ exports.cambiarEstadoMensajero = onCallProtegidaStudio70(
 
               // PROTEGER SERVICIOS ACTIVOS
 
-              if (mensajero.servicioActualId != null) {
+              const {obtenerServiciosActivos} =
+                require("./capacidad_mensajeros");
+
+              if (obtenerServiciosActivos(mensajero).length > 0) {
                 throw new HttpsError(
                     "failed-precondition",
                     "El mensajero tiene un servicio activo.",
@@ -2226,9 +2268,12 @@ exports.cambiarEstadoServicioAdmin = onCallProtegidaStudio70(
 
                 mensajero = mensajeroSnap.data();
 
+                const {tieneServicioActivo} =
+                  require("./capacidad_mensajeros");
+
                 if (
                   mensajero.rol !== "mensajero" ||
-              mensajero.servicioActualId !== servicioId
+                  !tieneServicioActivo(mensajero, servicioId)
                 ) {
                   throw new HttpsError(
                       "failed-precondition",
@@ -2337,9 +2382,25 @@ exports.cambiarEstadoServicioAdmin = onCallProtegidaStudio70(
                 transaction.delete(disponibleRef);
 
                 if (mensajeroRef !== null) {
+                  const {
+                    retirarServicioActivo,
+                    camposServiciosActivos,
+                  } = require("./capacidad_mensajeros");
+
+                  const activos = retirarServicioActivo(
+                      mensajero, servicioId,
+                  );
+
                   transaction.update(mensajeroRef, {
-                    disponible: mensajero.activo === true,
-                    servicioActualId: null,
+                    disponible: mensajero.activo === true &&
+                      (mensajero.disponible === true ||
+                      mensajero.serviciosActivosIds === undefined),
+                    ...camposServiciosActivos(activos),
+                    ...require("./autorizacion_gps_multiservicio").
+                        camposAutorizacionGps(
+                            mensajero, activos,
+                            servicioId, solicitud.usuarioId,
+                        ),
                     ultimaActualizacion:
                   FieldValue.serverTimestamp(),
                   });

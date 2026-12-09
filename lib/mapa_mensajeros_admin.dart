@@ -1,3 +1,4 @@
+import 'capacidad_admin_mensajeros.dart';
 import 'firebase_conexiones.dart';
 
 import 'dart:async';
@@ -257,7 +258,7 @@ class _MapaMensajerosAdminState extends State<MapaMensajerosAdmin> {
 
                 final disponible = datos['disponible'] == true;
 
-                final ocupado = datos['servicioActualId'] != null;
+                final ocupado = tieneServiciosAdmin(datos);
 
                 final ubicacion = ubicaciones[uid];
 
@@ -273,16 +274,16 @@ class _MapaMensajerosAdminState extends State<MapaMensajerosAdmin> {
                   color = Colors.red;
                   colorMarcador = BitmapDescriptor.hueRed;
                   desconectados++;
-                } else if (ocupado) {
-                  estado = 'Ocupado';
-                  color = Colors.orange;
-                  colorMarcador = BitmapDescriptor.hueOrange;
-                  ocupados++;
-                } else if (disponible && gpsActivo) {
-                  estado = 'Disponible';
+                } else if (capacidadDisponibleAdmin(datos) && gpsActivo) {
+                  estado = 'Disponible - ${contadorServiciosAdmin(datos)}';
                   color = Colors.green;
                   colorMarcador = BitmapDescriptor.hueGreen;
                   disponibles++;
+                } else if (ocupado) {
+                  estado = 'Ocupado - ${contadorServiciosAdmin(datos)}';
+                  color = Colors.orange;
+                  colorMarcador = BitmapDescriptor.hueOrange;
+                  ocupados++;
                 } else {
                   estado = disponible
                       ? 'Desconectado - GPS sin actualizar'
@@ -309,7 +310,9 @@ class _MapaMensajerosAdminState extends State<MapaMensajerosAdmin> {
                       Marker(
                         markerId: MarkerId(uid),
                         position: posicion,
-                        icon: ocupado
+                        icon:
+                            ocupado &&
+                                !(capacidadDisponibleAdmin(datos) && gpsActivo)
                             ? (_marcadorOcupado ??
                                   BitmapDescriptor.defaultMarkerWithHue(
                                     colorMarcador,

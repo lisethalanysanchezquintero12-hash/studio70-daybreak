@@ -37,10 +37,35 @@ service cloud.firestore {
 
     // VALIDAR MENSAJERO DISPONIBLE
 
+    function tieneCapacidadServicios(perfil) {
+      let activos = perfil.get('serviciosActivosIds', null);
+
+      return (
+        !perfil.keys().hasAny(['serviciosActivosIds'])
+        && perfil.get('servicioActualId', null) == null
+      ) || (
+        activos is list
+        && activos.size() < 10
+        && activos.toSet().size() == activos.size()
+        && (
+          (
+            activos.size() == 0
+            && perfil.get('servicioActualId', null) == null
+          )
+          || (
+            activos.size() > 0
+            && perfil.get('servicioActualId', null) == activos[0]
+          )
+        )
+      );
+    }
+
     function esMensajeroDisponible() {
       return esMensajero()
         && get(/databases/$(database)/documents/mensajeros/$(request.auth.uid)).data.disponible == true
-        && get(/databases/$(database)/documents/mensajeros/$(request.auth.uid)).data.get('servicioActualId', null) == null;
+        && tieneCapacidadServicios(
+          get(/databases/$(database)/documents/mensajeros/$(request.auth.uid)).data
+        );
     }
 
     // MENSAJEROS
@@ -66,7 +91,7 @@ service cloud.firestore {
         && request.resource.data.disponible is bool
         && (
           request.resource.data.disponible == false
-          || resource.data.get('servicioActualId', null) == null
+          || tieneCapacidadServicios(resource.data)
         );
 
       allow delete: if false;
@@ -147,11 +172,10 @@ service cloud.firestore {
           );
       }
 
-      function esClienteDelServicio() {
-        let servicioId = perfilMensajero().get('servicioActualId', null);
+      function esClienteDelServicioAnterior(perfil) {
+        let servicioId = perfil.get('servicioActualId', null);
 
-        return request.auth != null
-          && servicioId is string
+        return servicioId is string
           && exists(/databases/$(database)/documents/solicitudes/$(servicioId))
           && get(/databases/$(database)/documents/solicitudes/$(servicioId)).data.usuarioId == request.auth.uid
           && get(/databases/$(database)/documents/solicitudes/$(servicioId)).data.mensajeroId == mensajeroId
@@ -160,6 +184,46 @@ service cloud.firestore {
             'recogido',
             'en_camino'
           ];
+      }
+
+      function esClienteMultiservicio(perfil) {
+        let activos = perfil.get('serviciosActivosIds', null);
+        let clientes = perfil.get('clientesGpsAutorizados', null);
+        let propietarios = perfil.get('clientesPorServicioActivo', null);
+
+        return activos is list
+          && activos.size() > 0
+          && activos.size() <= 10
+          && activos.toSet().size() == activos.size()
+          && perfil.get('servicioActualId', null) == activos[0]
+          && propietarios is map
+          && propietarios.keys().hasAll(activos)
+          && propietarios.keys().hasOnly(activos)
+          && clientes is list
+          && clientes.size() > 0
+          && clientes.size() <= activos.size()
+          && clientes.toSet().size() == clientes.size()
+          && clientes.toSet() == propietarios.values().toSet()
+          && request.auth.uid in clientes;
+      }
+
+      function esClienteDelServicio() {
+        let perfil = perfilMensajero();
+
+        return request.auth != null
+          && perfil.activo == true
+          && perfil.rol == 'mensajero'
+          && (
+            (
+              !perfil.keys().hasAny([
+                'serviciosActivosIds',
+                'clientesGpsAutorizados',
+                'clientesPorServicioActivo'
+              ])
+              && esClienteDelServicioAnterior(perfil)
+            )
+            || esClienteMultiservicio(perfil)
+          );
       }
 
       function ubicacionValida() {

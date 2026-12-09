@@ -1,3 +1,4 @@
+import 'capacidad_admin_mensajeros.dart';
 import 'firebase_conexiones.dart';
 
 import 'package:flutter/material.dart';
@@ -155,12 +156,10 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
             continue;
           }
 
-          final servicioActual = datos['servicioActualId'];
-
-          if (servicioActual != null && servicioActual.toString().isNotEmpty) {
-            ocupados++;
-          } else if (datos['disponible'] == true) {
+          if (capacidadDisponibleAdmin(datos)) {
             disponibles++;
+          } else if (tieneServiciosAdmin(datos)) {
+            ocupados++;
           } else {
             desconectados++;
           }
@@ -174,7 +173,11 @@ class _FinanzasAdminState extends State<FinanzasAdmin> {
 
               const Divider(height: 1),
 
-              filaEstado('Ocupados', ocupados, Colors.orange),
+              filaEstado(
+                'Ocupados sin cupo disponible',
+                ocupados,
+                Colors.orange,
+              ),
 
               const Divider(height: 1),
 

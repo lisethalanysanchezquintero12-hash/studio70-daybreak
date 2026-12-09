@@ -4,6 +4,7 @@ const {
 } = require("./identificadores_fcm");
 
 const {Timestamp} = require("firebase-admin/firestore");
+const {tieneCapacidad} = require("./capacidad_mensajeros");
 
 /**
  * Determina si un mensajero puede recibir nuevos servicios.
@@ -24,7 +25,7 @@ function mensajeroElegible(
   if (mensajero.activo !== true ||
       mensajero.rol !== "mensajero" ||
       mensajero.disponible !== true ||
-      mensajero.servicioActualId != null) {
+      !tieneCapacidad(mensajero)) {
     return false;
   }
 

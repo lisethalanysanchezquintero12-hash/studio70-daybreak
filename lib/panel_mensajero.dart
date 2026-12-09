@@ -367,7 +367,8 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
       if (datos['activo'] == true &&
           datos['rol'] == 'mensajero' &&
-          (datos['disponible'] == true || datos['servicioActualId'] != null)) {
+          (datos['disponible'] == true ||
+              _serviciosActivos(datos).isNotEmpty)) {
         final iniciado = await _ubicacionGPS.iniciar(usuario.uid);
 
         if (!iniciado && mounted) {
@@ -409,6 +410,97 @@ class _PanelMensajeroState extends State<PanelMensajero> {
       _actualizandoEstado ||
       _cambiandoDisponibilidad ||
       _cerrandoSesion;
+
+  static const int _maxServiciosActivos = 10;
+
+  bool _verificandoCierreGps = false;
+
+  void _programarCierreGps(String uid) {
+    if (!mounted ||
+        _procesando ||
+        _verificandoCierreGps ||
+        !_ubicacionGPS.activo) {
+      return;
+    }
+
+    _verificandoCierreGps = true;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (!mounted ||
+            _procesando ||
+            FirebaseConexiones.auth.currentUser?.uid != uid ||
+            !_ubicacionGPS.activo) {
+          return;
+        }
+
+        final perfil = await _db
+            .collection('mensajeros')
+            .doc(uid)
+            .get(const GetOptions(source: Source.server));
+
+        if (!mounted ||
+            _procesando ||
+            FirebaseConexiones.auth.currentUser?.uid != uid ||
+            !_ubicacionGPS.activo) {
+          return;
+        }
+
+        final datos = perfil.data();
+
+        if (datos == null ||
+            perfil.metadata.isFromCache ||
+            perfil.metadata.hasPendingWrites) {
+          return;
+        }
+
+        if (datos['activo'] == true &&
+            datos['rol'] == 'mensajero' &&
+            datos['disponible'] == false &&
+            _serviciosActivos(datos).isEmpty) {
+          _ubicacionGPS.detener();
+
+          debugPrint('STUDIO 70: GPS detenido sin servicios activos');
+        }
+      } catch (e) {
+        debugPrint('STUDIO 70: cierre GPS pendiente de verificacion');
+      } finally {
+        _verificandoCierreGps = false;
+      }
+    });
+  }
+
+  List<String> _serviciosActivos(Map<String, dynamic> datos) {
+    final anterior = datos['servicioActualId'];
+    final patron = RegExp(r'^[A-Za-z0-9]{20}$');
+
+    if (!datos.containsKey('serviciosActivosIds')) {
+      if (anterior == null) return const <String>[];
+
+      if (anterior is String && patron.hasMatch(anterior)) {
+        return <String>[anterior];
+      }
+
+      throw const FormatException('Servicio anterior invalido');
+    }
+
+    final activos = datos['serviciosActivosIds'];
+
+    if (activos is! List ||
+        activos.length > _maxServiciosActivos ||
+        activos.any((id) => id is! String || !patron.hasMatch(id))) {
+      throw const FormatException('Servicios activos invalidos');
+    }
+
+    final lista = activos.cast<String>().toList();
+
+    if (lista.toSet().length != lista.length ||
+        anterior != (lista.isEmpty ? null : lista.first)) {
+      throw const FormatException('Perfil operativo inconsistente');
+    }
+
+    return lista;
+  }
 
   // FORMATO DE PRECIOS
 
@@ -550,16 +642,14 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
         final perfil = await referencia.get();
         final datos = perfil.data();
-        if (datos != null && datos['servicioActualId'] != null) {
+        if (datos == null || _serviciosActivos(datos).isNotEmpty) {
           mostrarMensaje(
-            'Debes finalizar el servicio activo antes de cerrar sesión.',
+            'Debes finalizar todos los servicios y verificar tu perfil antes de cerrar sesión.',
             error: true,
           );
           return;
         }
-        if (datos != null &&
-            datos['activo'] == true &&
-            datos['rol'] == 'mensajero') {
+        if (datos['activo'] == true && datos['rol'] == 'mensajero') {
           await referencia.update({'disponible': false});
         }
       }
@@ -669,11 +759,20 @@ class _PanelMensajeroState extends State<PanelMensajero> {
         final gpsIniciado = await _ubicacionGPS.iniciar(uid);
 
         if (!gpsIniciado) {
-          _ubicacionGPS.detener();
-
           await _db.collection('mensajeros').doc(uid).update({
             'disponible': false,
           });
+
+          final perfil = await _db
+              .collection('mensajeros')
+              .doc(uid)
+              .get(const GetOptions(source: Source.server));
+
+          final datos = perfil.data();
+
+          if (datos != null && _serviciosActivos(datos).isEmpty) {
+            _ubicacionGPS.detener();
+          }
 
           mostrarMensaje(
             'Debes activar los permisos de ubicación para recibir servicios.',
@@ -683,10 +782,25 @@ class _PanelMensajeroState extends State<PanelMensajero> {
           return;
         }
       } else {
-        _ubicacionGPS.detener();
+        final perfil = await _db
+            .collection('mensajeros')
+            .doc(uid)
+            .get(const GetOptions(source: Source.server));
+
+        final datos = perfil.data();
+
+        if (datos == null) {
+          throw StateError('Perfil operativo no disponible');
+        }
+
+        if (_serviciosActivos(datos).isEmpty) {
+          _ubicacionGPS.detener();
+        }
       }
       mostrarMensaje(
-        disponible ? 'Ahora estás disponible' : 'Ahora estás desconectado',
+        disponible
+            ? 'Ahora estás disponible'
+            : 'No recibirás nuevos servicios. Finaliza los pendientes.',
       );
     } catch (e) {
       mostrarMensaje('No fue posible cambiar la disponibilidad.', error: true);
@@ -724,8 +838,8 @@ class _PanelMensajeroState extends State<PanelMensajero> {
             title: const Text('Aceptar servicio'),
             content: const Text(
               '¿Deseas aceptar este servicio? '
-              'Al confirmarlo quedarás ocupado '
-              'hasta finalizar la entrega.',
+              'Se descontará la comisión correspondiente. '
+              'Puedes gestionar hasta 10 servicios activos.',
             ),
             actions: [
               TextButton(
@@ -753,7 +867,10 @@ class _PanelMensajeroState extends State<PanelMensajero> {
         'aceptarServicio',
       );
 
-      final respuesta = await funcion.call({'servicioId': servicioId});
+      final respuesta = await funcion.call({
+        'servicioId': servicioId,
+        'versionMultiservicio': 1,
+      });
 
       final datos = respuesta.data;
 
@@ -801,8 +918,8 @@ class _PanelMensajeroState extends State<PanelMensajero> {
             content: Text(
               nuevoEstado == 'entregado'
                   ? 'Confirma únicamente si entregaste '
-                        'el paquete. Volverás a estar '
-                        'disponible para nuevos servicios.'
+                        'este paquete. Los demás servicios '
+                        'activos continuarán normalmente.'
                   : '¿Confirmas que completaste '
                         'esta etapa del servicio?',
             ),
@@ -1381,9 +1498,8 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                   ),
 
                   child: const Text(
-                    'Tienes un servicio activo. '
-                    'No puedes aceptar otro hasta '
-                    'finalizarlo.',
+                    'Gestiona este servicio de manera independiente. '
+                    'Verifica los datos antes de confirmar cada etapa.',
 
                     textAlign: TextAlign.center,
                   ),
@@ -1451,12 +1567,29 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
                 final nombre = datos['nombre'] ?? 'Mensajero';
 
-                final servicioId = datos['servicioActualId'];
+                final List<String> activos;
 
-                final ocupado = servicioId is String && servicioId.isNotEmpty;
+                try {
+                  activos = _serviciosActivos(datos);
+                } on FormatException {
+                  return const Center(
+                    child: Text(
+                      'No fue posible verificar tus servicios activos.',
+                    ),
+                  );
+                }
 
-                final disponible = datos['disponible'] == true && !ocupado;
-                final disponibleReal = disponible && _gpsReciente;
+                final ocupado = activos.isNotEmpty;
+                final capacidadCompleta =
+                    activos.length >= _maxServiciosActivos;
+                final disponible = datos['disponible'] == true;
+
+                if (!disponible && activos.isEmpty) {
+                  _programarCierreGps(usuario.uid);
+                }
+
+                final disponibleReal =
+                    disponible && !capacidadCompleta && _gpsReciente;
                 return SafeArea(
                   top: false,
                   child: Center(
@@ -1501,8 +1634,7 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                                   foregroundColor: Colors.black,
                                   padding: const EdgeInsets.all(16),
                                 ),
-                                onPressed:
-                                    _procesando || ocupado || disponibleReal
+                                onPressed: _procesando || ocupado || disponible
                                     ? null
                                     : () async {
                                         final actual =
@@ -1549,7 +1681,7 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                                 onPressed:
                                     _procesando ||
                                         ocupado ||
-                                        disponibleReal ||
+                                        disponible ||
                                         _misDatosAbiertos
                                     ? null
                                     : () async {
@@ -1595,7 +1727,7 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                                   'Mis datos personales y vehiculares',
                                 ),
                               ),
-                              if (ocupado || disponibleReal)
+                              if (ocupado || disponible)
                                 const Padding(
                                   padding: EdgeInsets.only(top: 8),
                                   child: Text(
@@ -1610,47 +1742,31 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                             Card(
                               child: SwitchListTile(
                                 title: Text(
-                                  ocupado
-                                      ? 'Ocupado'
+                                  capacidadCompleta
+                                      ? 'Capacidad completa'
                                       : disponibleReal
                                       ? 'Disponible'
                                       : disponible
-                                      ? 'GPS sin conexión reciente'
+                                      ? 'GPS sin conexion reciente'
                                       : 'No disponible',
                                   style: TextStyle(
                                     fontWeight: FontWeight.bold,
-                                    color: ocupado
+                                    color: capacidadCompleta
                                         ? Colors.orange
                                         : disponibleReal
                                         ? Colors.green
-                                        : disponible
-                                        ? Colors.red
                                         : Colors.grey,
                                   ),
                                 ),
                                 subtitle: Text(
-                                  ocupado
-                                      ? _gpsReciente
-                                            ? 'Tienes un servicio activo'
-                                            : 'Servicio activo - GPS sin actualizar'
-                                      : disponibleReal
-                                      ? 'GPS actualizado - Recibiendo servicios'
-                                      : disponible
-                                      ? 'Esperando conexión GPS'
-                                      : 'No estás recibiendo servicios',
+                                  '${activos.length}/$_maxServiciosActivos '
+                                  'servicios activos',
                                 ),
-                                secondary: Icon(
-                                  Icons.circle,
-                                  color: ocupado
-                                      ? Colors.orange
-                                      : disponibleReal
-                                      ? Colors.green
-                                      : disponible
-                                      ? Colors.red
-                                      : Colors.grey,
-                                ),
+                                secondary: const Icon(Icons.delivery_dining),
                                 value: disponible,
-                                onChanged: _procesando || ocupado
+                                onChanged:
+                                    _procesando ||
+                                        (capacidadCompleta && !disponible)
                                     ? null
                                     : (valor) {
                                         cambiarDisponibilidad(
@@ -1659,6 +1775,25 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                                         );
                                       },
                               ),
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            LinearProgressIndicator(
+                              value: activos.length / _maxServiciosActivos,
+                              color: capacidadCompleta
+                                  ? Colors.orange
+                                  : Colors.green,
+                              backgroundColor: Colors.black12,
+                              minHeight: 8,
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            Text(
+                              'Capacidad restante: '
+                              '${_maxServiciosActivos - activos.length}',
+                              textAlign: TextAlign.center,
                             ),
 
                             const SizedBox(height: 25),
@@ -1679,10 +1814,9 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                               const SizedBox(height: 20),
                             ],
                             if (ocupado) ...[
-                              const Text(
-                                'Mi servicio actual',
-
-                                style: TextStyle(
+                              Text(
+                                'Mis servicios activos (${activos.length})',
+                                style: const TextStyle(
                                   fontSize: 22,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -1690,8 +1824,16 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
                               const SizedBox(height: 15),
 
-                              servicioActual(servicioId),
-                            ] else ...[
+                              for (final id in activos)
+                                Padding(
+                                  key: ValueKey(id),
+                                  padding: const EdgeInsets.only(bottom: 16),
+                                  child: servicioActual(id),
+                                ),
+
+                              const SizedBox(height: 15),
+                            ],
+                            ...[
                               const Text(
                                 'Servicios disponibles',
 
@@ -1703,7 +1845,18 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
                               const SizedBox(height: 15),
 
-                              if (disponibleReal)
+                              if (capacidadCompleta)
+                                const Card(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(20),
+                                    child: Text(
+                                      'Alcanzaste el limite de 10 servicios. '
+                                      'Finaliza uno para liberar capacidad.',
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                )
+                              else if (disponibleReal)
                                 serviciosDisponibles()
                               else if (disponible)
                                 const Card(
