@@ -281,7 +281,9 @@ class _PanelMensajeroState extends State<PanelMensajero> {
         defaultValue: false,
       );
 
-      if (!usarEmuladores) return;
+      if (!usarEmuladores && !NotificacionesFcm.instancia.modoProduccion) {
+        return;
+      }
 
       if (NotificacionesFcm.instancia.habilitado) {
         final uid = FirebaseConexiones.auth.currentUser?.uid;
