@@ -165,7 +165,7 @@ class Studio70App extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Studio 70',
+      title: 'Studio 70 - Mensajería a tu alcance',
       theme: ThemeData(colorSchemeSeed: Colors.amber, useMaterial3: true),
       home: const RecuperarSesion(),
     );
@@ -193,30 +193,18 @@ class Inicio extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const CircleAvatar(
-                  radius: 55,
-                  backgroundColor: Colors.amber,
-                  child: Icon(
-                    Icons.delivery_dining,
-                    size: 65,
-                    color: Colors.black,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: Image.asset(
+                    'assets/branding/studio70_logo.png',
+                    width: 280,
+                    height: 280,
+                    fit: BoxFit.contain,
+                    semanticLabel: 'Studio 70 - Mensajería a tu alcance',
                   ),
                 ),
 
-                const SizedBox(height: 25),
-
-                const Text(
-                  'Studio 70',
-                  style: TextStyle(fontSize: 35, fontWeight: FontWeight.bold),
-                ),
-
-                const SizedBox(height: 10),
-
-                const Text(
-                  'Tu mensajería rápida y segura',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 18),
-                ),
+                const SizedBox(height: 18),
 
                 const Text('Medellín y Valle de Aburrá'),
 
@@ -536,14 +524,14 @@ class _RecuperarSesionState extends State<RecuperarSesion> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.delivery_dining, color: Colors.amber, size: 80),
-              SizedBox(height: 25),
-              Text(
-                'STUDIO 70',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
+              ClipRRect(
+                borderRadius: BorderRadius.all(Radius.circular(24)),
+                child: Image(
+                  image: AssetImage('assets/branding/studio70_logo.png'),
+                  width: 260,
+                  height: 260,
+                  fit: BoxFit.contain,
+                  semanticLabel: 'Studio 70 - Mensajería a tu alcance',
                 ),
               ),
               SizedBox(height: 25),
