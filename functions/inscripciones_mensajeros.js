@@ -206,6 +206,8 @@ function crearOperacionesInscripcion(db) {
           tipoVehiculo: datos.tipoVehiculo,
           placa: datos.placa,
           estado: datos.estado,
+          aspiranteUid: datos.aspiranteUid || null,
+          aprobacionOperativa: datos.aprobacionOperativa === true,
           fechaCreacion: datos.fechaCreacion?.toMillis() || null,
         };
       }),

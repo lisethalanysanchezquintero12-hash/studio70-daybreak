@@ -172,21 +172,64 @@ async function procesarRevisionDocumental(
 
     const historial = await tx.get(historialRef);
 
-    if (!perfilSnapshot.exists) {
-      throw new HttpsError(
-          "permission-denied",
-          "El perfil documental no esta autorizado.",
-      );
-    }
+    if (perfilSnapshot.exists) {
+      const perfil = perfilSnapshot.data();
 
-    const perfil = perfilSnapshot.data();
+      if (perfil.rol !== "mensajero" ||
+          typeof perfil.activo !== "boolean") {
+        throw new HttpsError(
+            "permission-denied",
+            "El perfil documental no esta autorizado.",
+        );
+      }
+    } else {
+      const aspiranteUid = datos.mensajeroId;
 
-    if (perfil.rol !== "mensajero" ||
-        typeof perfil.activo !== "boolean") {
-      throw new HttpsError(
-          "permission-denied",
-          "El perfil documental no esta autorizado.",
+      const [aspirante, cliente] = await Promise.all([
+        tx.get(db.collection("aspirantes_mensajeros")
+            .doc(aspiranteUid)),
+        tx.get(db.collection("clientes").doc(aspiranteUid)),
+      ]);
+
+      const denegar = () => {
+        throw new HttpsError(
+            "permission-denied",
+            "El aspirante documental no esta autorizado.",
+        );
+      };
+
+      if (!aspirante.exists || cliente.exists) {
+        denegar();
+      }
+
+      const perfil = aspirante.data();
+      const id = perfil.inscripcionId;
+
+      if (perfil.uid !== aspiranteUid ||
+          perfil.estadoCuenta !== "pendiente" ||
+          perfil.activo !== false ||
+          perfil.disponible !== false ||
+          typeof perfil.correo !== "string" ||
+          perfil.correo.length === 0 ||
+          typeof id !== "string" ||
+          !/^[a-f0-9]{64}$/.test(id) ||
+          aspiranteUid !== "asp_" + id ||
+          perfil.autorizadoPor !== ADMIN_UID) {
+        denegar();
+      }
+
+      const inscripcion = await tx.get(
+          db.collection("inscripciones_mensajeros").doc(id),
       );
+
+      const registro = inscripcion.data();
+
+      if (!inscripcion.exists ||
+          registro.estado !== "aprobada" ||
+          registro.aspiranteUid !== aspiranteUid ||
+          registro.correo !== perfil.correo) {
+        denegar();
+      }
     }
 
     const resultado = validarEstadoRevision(

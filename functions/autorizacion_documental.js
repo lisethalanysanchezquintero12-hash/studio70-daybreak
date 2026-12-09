@@ -46,6 +46,67 @@ function validarIdentidadDocumental(autenticacion) {
 }
 
 /**
+ * Valida un aspirante autorizado administrativamente.
+ * @param {Object} db Firestore autorizado.
+ * @param {string} uid Identificador del aspirante.
+ * @return {Promise<Object>} Perfil documental pendiente.
+ */
+async function obtenerAspiranteDocumental(db, uid) {
+  return await db.runTransaction(async (tx) => {
+    const [aspirante, cliente, mensajero] = await Promise.all([
+      tx.get(db.collection("aspirantes_mensajeros").doc(uid)),
+      tx.get(db.collection("clientes").doc(uid)),
+      tx.get(db.collection("mensajeros").doc(uid)),
+    ]);
+
+    const denegar = () => {
+      throw new HttpsError(
+          "permission-denied",
+          "No existe un aspirante documental autorizado.",
+      );
+    };
+
+    if (!aspirante.exists || cliente.exists || mensajero.exists) {
+      denegar();
+    }
+
+    const perfil = aspirante.data();
+    const id = perfil.inscripcionId;
+
+    if (perfil.uid !== uid ||
+        perfil.estadoCuenta !== "pendiente" ||
+        perfil.activo !== false ||
+        perfil.disponible !== false ||
+        typeof perfil.correo !== "string" ||
+        perfil.correo.length === 0 ||
+        typeof id !== "string" ||
+        !/^[a-f0-9]{64}$/.test(id) ||
+        uid !== "asp_" + id ||
+        perfil.autorizadoPor !== ADMIN_UID) {
+      denegar();
+    }
+
+    const inscripcion = await tx.get(
+        db.collection("inscripciones_mensajeros").doc(id),
+    );
+
+    const registro = inscripcion.data();
+
+    if (!inscripcion.exists ||
+        registro.estado !== "aprobada" ||
+        registro.aspiranteUid !== uid ||
+        registro.correo !== perfil.correo) {
+      denegar();
+    }
+
+    return {
+      ...perfil,
+      esAspiranteDocumental: true,
+    };
+  });
+}
+
+/**
  * Comprueba que existe un perfil de mensajero.
  * @param {Object} db Firestore.
  * @param {string} uid Identificador del mensajero.
@@ -67,10 +128,7 @@ async function obtenerPerfilDocumental(db, uid) {
       .get();
 
   if (!snapshot.exists) {
-    throw new HttpsError(
-        "permission-denied",
-        "No existe un perfil documental autorizado.",
-    );
+    return await obtenerAspiranteDocumental(db, uid);
   }
 
   const perfil = snapshot.data();
@@ -145,6 +203,22 @@ async function autorizarAccionDocumental(
       db,
       mensajeroId,
   );
+
+  if (perfil.esAspiranteDocumental === true &&
+      !esAdministrador) {
+    const token = autenticacion.token;
+
+    if (token?.firebase?.sign_in_provider !== "password" ||
+        token.email_verified !== true ||
+        typeof token.email !== "string" ||
+        token.email.toLowerCase() !==
+          perfil.correo.toLowerCase()) {
+      throw new HttpsError(
+          "permission-denied",
+          "Debes verificar la identidad de tu cuenta.",
+      );
+    }
+  }
 
   // El acceso documental no concede permiso operativo.
   // Una cuenta inactiva puede renovar sus documentos.

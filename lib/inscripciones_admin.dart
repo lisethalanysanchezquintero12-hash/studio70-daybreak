@@ -5,6 +5,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'firebase_conexiones.dart';
+import 'documentacion_admin.dart';
 
 class InscripcionesAdmin extends StatefulWidget {
   const InscripcionesAdmin({super.key});
@@ -245,6 +246,144 @@ class _InscripcionesAdminState extends State<InscripcionesAdmin> {
     };
   }
 
+  String? _uidAspirante(Map<String, dynamic> datos) {
+    final id = datos['id'];
+    final uid = datos['aspiranteUid'];
+
+    if (id is! String ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(id) ||
+        uid is! String ||
+        uid != 'asp_$id' ||
+        datos['estado'] != 'aprobada') {
+      return null;
+    }
+
+    return uid;
+  }
+
+  Future<void> _abrirDocumentos(Map<String, dynamic> datos) async {
+    final uid = _uidAspirante(datos);
+
+    if (!_autorizado || _ocupado || uid == null) return;
+
+    setState(() => _ocupado = true);
+
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DocumentacionAdmin(
+            mensajeroId: uid,
+            nombre: datos['nombre']?.toString() ?? 'Aspirante',
+          ),
+        ),
+      );
+
+      if (!_autorizado) return;
+
+      await _consultar();
+    } catch (_) {
+      if (!_autorizado) return;
+
+      setState(() {
+        _error = 'No fue posible abrir la documentacion.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _ocupado = false);
+      }
+    }
+  }
+
+  Future<void> _habilitarMensajero(Map<String, dynamic> datos) async {
+    final uid = _uidAspirante(datos);
+
+    if (!_autorizado ||
+        _ocupado ||
+        uid == null ||
+        datos['aprobacionOperativa'] == true) {
+      return;
+    }
+
+    setState(() {
+      _ocupado = true;
+      _error = null;
+      _mensaje = null;
+    });
+
+    try {
+      final confirmar = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogo) => AlertDialog(
+          title: const Text('Habilitar mensajero'),
+          content: Text(
+            'Confirma la segunda aprobacion de '
+            '${datos['nombre'] ?? 'este aspirante'}. '
+            'Los siete documentos deben estar aprobados '
+            'y vigentes.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogo, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogo, true),
+              child: const Text('Habilitar'),
+            ),
+          ],
+        ),
+      );
+
+      if (!_autorizado || confirmar != true) return;
+
+      final respuesta = await FirebaseConexiones.funciones
+          .httpsCallable('aprobarAspiranteMensajero')
+          .call({'mensajeroId': uid});
+
+      if (!_autorizado) return;
+
+      final resultado = respuesta.data;
+
+      if (resultado is! Map ||
+          resultado['exitoso'] != true ||
+          resultado['mensajeroId'] != uid) {
+        throw StateError('Respuesta operativa incorrecta.');
+      }
+
+      setState(() {
+        _mensaje = 'Mensajero habilitado correctamente.';
+      });
+
+      await _consultar();
+    } on FirebaseFunctionsException catch (e) {
+      if (!_autorizado) return;
+
+      setState(() {
+        _error = switch (e.code) {
+          'failed-precondition' =>
+            e.message ?? 'Revisa los documentos y su vigencia.',
+          'permission-denied' => 'Operacion administrativa no autorizada.',
+          'already-exists' =>
+            'Existe un perfil incompatible. Requiere revision.',
+          _ =>
+            'No fue posible confirmar la habilitacion. '
+                'Actualiza la lista antes de reintentar.',
+        };
+      });
+    } catch (_) {
+      if (!_autorizado) return;
+
+      setState(() {
+        _error = 'No fue posible confirmar la habilitacion.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _ocupado = false);
+      }
+    }
+  }
+
   Widget _tarjeta(Map<String, dynamic> datos) {
     final estado = datos['estado']?.toString() ?? '';
     final pendiente = estado == 'pendiente';
@@ -263,7 +402,37 @@ class _InscripcionesAdminState extends State<InscripcionesAdmin> {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 8),
-            Chip(label: Text(_estado(estado))),
+            Chip(
+              label: Text(
+                datos['aprobacionOperativa'] == true
+                    ? 'Mensajero habilitado'
+                    : _estado(estado),
+              ),
+            ),
+            if (_uidAspirante(datos) != null) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _ocupado || !_autorizado
+                        ? null
+                        : () => _abrirDocumentos(datos),
+                    icon: const Icon(Icons.folder_open),
+                    label: const Text('Revisar documentos'),
+                  ),
+                  if (datos['aprobacionOperativa'] != true)
+                    FilledButton.icon(
+                      onPressed: _ocupado || !_autorizado
+                          ? null
+                          : () => _habilitarMensajero(datos),
+                      icon: const Icon(Icons.verified_user),
+                      label: const Text('Habilitar mensajero'),
+                    ),
+                ],
+              ),
+            ],
             const Divider(),
             SelectableText('WhatsApp: ${datos['telefono'] ?? ''}'),
             const SizedBox(height: 8),

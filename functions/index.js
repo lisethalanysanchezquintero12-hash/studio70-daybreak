@@ -3567,3 +3567,26 @@ exports.consultarAccesoAspirante = onCallProtegidaStudio70(
       });
     },
 );
+
+// SEGUNDA APROBACION OPERATIVA DE ASPIRANTES
+exports.aprobarAspiranteMensajero = onCallProtegidaStudio70(
+    async (request) => {
+      if (!entornoOperativoAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Entorno operativo no autorizado.",
+        );
+      }
+
+      const app = getApp();
+      verificarAuthOperativo(app, db);
+
+      const {crearAprobacionOperativa} =
+        require("./aprobacion_operativa");
+
+      return crearAprobacionOperativa(
+          db,
+          getAuth(app),
+      )(request);
+    },
+);
