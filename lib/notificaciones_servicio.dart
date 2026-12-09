@@ -23,7 +23,7 @@ class NotificacionesServicio {
 
     final resultado = await _plugin.initialize(
       settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('ic_studio70_notification'),
       ),
       onDidReceiveNotificationResponse: (respuesta) {
         debugPrint('STUDIO 70: Notificacion seleccionada');

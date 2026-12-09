@@ -242,8 +242,14 @@ class DispositivoMensajero {
       }
 
       return true;
-    } catch (_) {
-      debugPrint('STUDIO 70: Error al registrar dispositivo');
+    } on FirebaseFunctionsException catch (error) {
+      debugPrint('STUDIO 70: Registro FCM rechazado. Codigo: ${error.code}');
+      return false;
+    } catch (error) {
+      debugPrint(
+        'STUDIO 70: Error al registrar dispositivo. '
+        'Tipo: ${error.runtimeType}',
+      );
 
       return false;
     } finally {

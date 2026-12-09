@@ -120,8 +120,11 @@ class NotificacionesFcm {
       debugPrint('STUDIO 70: FCM DIAGNOSTICO - Codigo: ${e.code}');
       debugPrint('STUDIO 70: FCM DIAGNOSTICO - Mensaje: ${e.message}');
       return null;
-    } catch (_) {
-      debugPrint('STUDIO 70: Error al registrar FCM');
+    } catch (error) {
+      debugPrint(
+        'STUDIO 70: Error al registrar FCM. '
+        'Etapa: $etapa. Tipo: ${error.runtimeType}',
+      );
       return null;
     } finally {
       await suscripcion?.cancel();
