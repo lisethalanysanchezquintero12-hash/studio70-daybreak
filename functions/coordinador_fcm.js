@@ -1,5 +1,6 @@
 const {
   envioRealHabilitado,
+  proyectoFcmAutorizado,
   enviarNuevoServicio,
 } = require("./envio_fcm");
 
@@ -57,11 +58,12 @@ async function procesarNotificacionesReales(
   const seleccionados = await seleccionarDestinatarios(
       db,
       vigenciaSegundos,
-      "fid",
+      proyectoFcmAutorizado(db) === "studio-70-d91e3" ?
+        "fid_produccion" : "fid",
   );
 
   const destinatarios = seleccionados.filter(
-      (d) => dispositivoAutorizado(d.token),
+      (d) => dispositivoAutorizado(d.token, db),
   );
 
   const reservado = await reservarEnvio(

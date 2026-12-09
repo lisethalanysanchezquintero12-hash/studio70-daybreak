@@ -62,6 +62,12 @@ function dispositivoElegible(dispositivo, uid, modo = "simulado") {
       dispositivo.proyectoFcm == null;
   }
 
+  if (modo === "fid_produccion") {
+    return fidValido(dispositivo.token) &&
+      dispositivo.tipoIdentificador === "fid" &&
+      dispositivo.proyectoFcm === "studio-70-d91e3";
+  }
+
   if (modo === "fid") {
     return fidValido(dispositivo.token) &&
       dispositivo.tipoIdentificador === "fid" &&

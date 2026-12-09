@@ -2671,14 +2671,20 @@ exports.registrarDispositivoMensajero = onCallProtegidaStudio70(
       const uid = request.auth.uid;
       const token = request.data?.token;
 
-      if (!entornoLocalAutorizado(db)) {
+      const local = entornoLocalAutorizado(db);
+
+      if (!local &&
+          (!entornoOperativoAutorizado(db) ||
+           db.projectId !== "studio-70-d91e3" ||
+           !envioRealHabilitado(db))) {
         throw new HttpsError(
             "failed-precondition",
-            "Registro disponible solo en pruebas locales.",
+            "Registro FCM no autorizado en este entorno.",
         );
       }
 
-      if (!fidValido(token) && !tokenSimuladoValido(token)) {
+      if (!fidValido(token) &&
+          !(local && tokenSimuladoValido(token))) {
         throw new HttpsError(
             "invalid-argument",
             "El token del dispositivo no es valido.",
@@ -2723,7 +2729,9 @@ exports.registrarDispositivoMensajero = onCallProtegidaStudio70(
           mensajeroId: uid,
           token: token,
           tipoIdentificador: fidValido(token) ? "fid" : "simulado",
-          proyectoFcm: fidValido(token) ? "studio-70-fcm-pruebas" : null,
+          proyectoFcm: fidValido(token) ?
+            (local ? "studio-70-fcm-pruebas" : "studio-70-d91e3") :
+            null,
           plataforma: "android",
           activo: true,
           ultimaActualizacion: FieldValue.serverTimestamp(),
@@ -2751,14 +2759,19 @@ exports.eliminarDispositivoMensajero = onCallProtegidaStudio70(
       const uid = request.auth.uid;
       const token = request.data?.token;
 
-      if (!entornoLocalAutorizado(db)) {
+      const local = entornoLocalAutorizado(db);
+
+      if (!local &&
+          (!entornoOperativoAutorizado(db) ||
+           db.projectId !== "studio-70-d91e3")) {
         throw new HttpsError(
             "failed-precondition",
-            "Registro disponible solo en pruebas locales.",
+            "Registro FCM no autorizado en este entorno.",
         );
       }
 
-      if (!fidValido(token) && !tokenSimuladoValido(token)) {
+      if (!fidValido(token) &&
+          !(local && tokenSimuladoValido(token))) {
         throw new HttpsError(
             "invalid-argument",
             "El token del dispositivo no es valido.",
@@ -2880,7 +2893,7 @@ exports.notificarNuevoServicio = onDocumentCreated(
     },
 );
 
-// NOTIFICACIONES REALES FCM - EXCLUSIVO PARA PRUEBAS
+// NOTIFICACIONES REALES FCM - ENTORNOS SEPARADOS
 
 const {
   procesarNotificacionesReales,
@@ -2893,7 +2906,7 @@ const {
 exports.notificarNuevoServicioReal = onDocumentCreated(
     {
       document: "servicios_disponibles/{servicioId}",
-      region: "us-central1",
+      region: "southamerica-east1",
       timeoutSeconds: 60,
       memory: "256MiB",
       maxInstances: 3,

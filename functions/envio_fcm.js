@@ -12,9 +12,9 @@ const {HttpsError} = require("firebase-functions/v2/https");
 const {
   CONFIGURACION,
   verificarFuncionesLocales,
+  verificarFuncionesOperativas,
 } = require("./entorno_studio70");
 
-const PROYECTO_FCM = CONFIGURACION.proyectoFcmPruebas;
 const NOMBRE_APP = "studio70_fcm_servidor";
 
 /**
@@ -23,12 +23,24 @@ const NOMBRE_APP = "studio70_fcm_servidor";
  * @return {boolean} Resultado de la validacion.
  */
 function envioRealHabilitado(db) {
-  if (process.env.STUDIO70_FCM_REAL !== "true") {
-    return false;
-  }
-
   try {
-    verificarFuncionesLocales(db);
+    if (db.projectId === CONFIGURACION.proyectoLocal) {
+      if (process.env.STUDIO70_FCM_REAL !== "true" ||
+          process.env.STUDIO70_FCM_PRODUCCION === "true") {
+        return false;
+      }
+
+      verificarFuncionesLocales(db);
+      return true;
+    }
+
+    if (db.projectId !== CONFIGURACION.proyectoProduccion ||
+        process.env.STUDIO70_FCM_PRODUCCION !== "true" ||
+        process.env.STUDIO70_FCM_REAL === "true") {
+      return false;
+    }
+
+    verificarFuncionesOperativas(db);
     return true;
   } catch (error) {
     if (error instanceof HttpsError &&
@@ -41,26 +53,46 @@ function envioRealHabilitado(db) {
 }
 
 /**
+ * Obtiene el proyecto FCM autorizado para el entorno.
+ * @param {Object} db Base de datos operativa.
+ * @return {string} Proyecto autorizado.
+ */
+function proyectoFcmAutorizado(db) {
+  if (!envioRealHabilitado(db)) {
+    throw new HttpsError(
+        "failed-precondition",
+        "Envio FCM no autorizado.",
+    );
+  }
+
+  return db.projectId === CONFIGURACION.proyectoLocal ?
+    CONFIGURACION.proyectoFcmPruebas :
+    CONFIGURACION.proyectoProduccion;
+}
+
+/**
  * Obtiene la instancia exclusiva de mensajeria FCM.
  * @param {Object} db Base de datos operativa.
  * @return {Object} Instancia de mensajeria.
  */
 function obtenerMensajeria(db) {
-  if (!envioRealHabilitado(db)) {
-    throw new Error("Envio FCM real no autorizado.");
-  }
+  const proyecto = proyectoFcmAutorizado(db);
+  const nombre = `${NOMBRE_APP}_${proyecto}`;
 
   const existente = getApps().find(
-      (app) => app.name === NOMBRE_APP,
+      (app) => app.name === nombre,
   );
 
   const app = existente || initializeApp({
     credential: applicationDefault(),
-    projectId: PROYECTO_FCM,
-  }, NOMBRE_APP);
+    projectId: proyecto,
+  }, nombre);
 
-  if (app.options.projectId !== PROYECTO_FCM) {
-    throw new Error("Proyecto FCM incorrecto.");
+  if (app.options.projectId !== proyecto) {
+    throw new HttpsError(
+        "failed-precondition",
+        "Proyecto FCM no autorizado.",
+    );
   }
 
   return getMessaging(app);
@@ -108,6 +140,7 @@ async function enviarNuevoServicio(db, fid, servicioId) {
 }
 
 module.exports = {
+  proyectoFcmAutorizado,
   envioRealHabilitado,
   enviarNuevoServicio,
 };

@@ -1,5 +1,8 @@
 const {FieldValue} = require("firebase-admin/firestore");
-const {envioRealHabilitado} = require("./envio_fcm");
+const {
+  envioRealHabilitado,
+  proyectoFcmAutorizado,
+} = require("./envio_fcm");
 
 /**
  * Reserva un servicio para evitar envios duplicados.
@@ -55,8 +58,9 @@ async function reservarEnvio(
     transaction.create(registroRef, {
       servicioId: servicioId,
       eventoId: eventoId,
-      modo: "fcm_pruebas",
-      proyectoFcm: "studio-70-fcm-pruebas",
+      modo: proyectoFcmAutorizado(db) === "studio-70-d91e3" ?
+        "fcm_produccion" : "fcm_pruebas",
+      proyectoFcm: proyectoFcmAutorizado(db),
       estado: "procesando",
       cantidadMensajeros: mensajeros.length,
       cantidadDispositivos: destinatarios.length,

@@ -6,15 +6,27 @@ const {
 } = require("./notificaciones");
 
 const {fidValido} = require("./identificadores_fcm");
-const {envioRealHabilitado} = require("./envio_fcm");
+const {
+  envioRealHabilitado,
+  proyectoFcmAutorizado,
+} = require("./envio_fcm");
 
 /**
- * Comprueba si un dispositivo esta autorizado para pruebas.
+ * Comprueba si un dispositivo esta autorizado por entorno.
  * @param {string} fid Identificador del dispositivo.
+ * @param {Object} db Base de datos operativa opcional.
  * @return {boolean} Resultado de la validacion.
  */
-function dispositivoAutorizado(fid) {
+function dispositivoAutorizado(fid, db = null) {
   if (!fidValido(fid)) return false;
+
+  if (db) {
+    if (!envioRealHabilitado(db)) return false;
+
+    if (proyectoFcmAutorizado(db) === "studio-70-d91e3") {
+      return true;
+    }
+  }
 
   const autorizado = process.env.STUDIO70_FCM_FID_HASH;
 
@@ -52,7 +64,7 @@ async function revalidarDestinatario(
   }
 
   if (!destinatario ||
-      !dispositivoAutorizado(destinatario.token)) {
+      !dispositivoAutorizado(destinatario.token, db)) {
     return false;
   }
 
@@ -114,10 +126,11 @@ async function revalidarDestinatario(
   return dispositivoElegible(
       datosDispositivo,
       uid,
-      "fid",
+      proyectoFcmAutorizado(db) === "studio-70-d91e3" ?
+        "fid_produccion" : "fid",
   ) &&
     datosDispositivo.token === destinatario.token &&
-    dispositivoAutorizado(datosDispositivo.token);
+    dispositivoAutorizado(datosDispositivo.token, db);
 }
 
 module.exports = {
