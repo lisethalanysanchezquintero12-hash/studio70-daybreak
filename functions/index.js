@@ -1082,6 +1082,8 @@ exports.confirmarServicio = onCallProtegidaStudio70(
 
               transaction.create(servicioDisponibleRef, {
                 solicitudId: solicitudRef.id,
+                direccionRecogida: cotizacion.origen.direccion,
+                direccionEntrega: cotizacion.destino.direccion,
                 municipioRecogida: cotizacion.origen.municipio,
                 barrioRecogida: cotizacion.origen.barrio,
                 departamentoRecogida: cotizacion.origen.departamento,
@@ -3588,5 +3590,34 @@ exports.aprobarAspiranteMensajero = onCallProtegidaStudio70(
           db,
           getAuth(app),
       )(request);
+    },
+);
+
+
+// IDENTIDAD LIMITADA DEL MENSAJERO PARA EL CLIENTE
+exports.consultarMensajeroDelEnvio = onCallProtegidaStudio70(
+    {
+      region: "us-central1",
+      memory: "256MiB",
+      timeoutSeconds: 45,
+      maxInstances: 3,
+      concurrency: 4,
+    },
+    async (request) => {
+      if (!entornoOperativoAutorizado(db)) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Entorno operativo no autorizado.",
+        );
+      }
+
+      const {getApp} = require("firebase-admin/app");
+      const {
+        consultarIdentidadRastreo,
+      } = require("./identidad_rastreo");
+
+      return await consultarIdentidadRastreo(
+          getApp(), db, request,
+      );
     },
 );

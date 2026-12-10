@@ -1,3 +1,4 @@
+import 'identidad_mensajero_rastreo.dart';
 import 'firebase_conexiones.dart';
 
 import 'package:flutter/material.dart';
@@ -275,6 +276,22 @@ class _RastrearEnvioState extends State<RastrearEnvio> {
                       return Column(
                         children: [
                           mostrarEstado(snapshot.data!.data()!),
+                          if (!snapshot.data!.metadata.isFromCache &&
+                              !snapshot.data!.metadata.hasPendingWrites &&
+                              const [
+                                'asignado',
+                                'recogido',
+                                'en_camino',
+                              ].contains(snapshot.data!.data()!['estado']))
+                            IdentidadMensajeroRastreo(
+                              key: ValueKey(
+                                '${FirebaseConexiones.auth.currentUser?.uid}:'
+                                '${_codigo!}:'
+                                '${snapshot.data!.data()!['mensajeroId']}:'
+                                '${snapshot.data!.data()!['estado']}',
+                              ),
+                              servicioId: _codigo!,
+                            ),
 
                           MapaRastreoCliente(
                             key: ValueKey(_codigo),

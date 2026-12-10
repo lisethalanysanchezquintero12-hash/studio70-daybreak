@@ -1,3 +1,4 @@
+import 'navegacion_servicio.dart';
 import 'billetera_mensajero.dart';
 import 'documentacion_mensajero.dart';
 import 'mis_datos_privados.dart';
@@ -1074,6 +1075,27 @@ class _PanelMensajeroState extends State<PanelMensajero> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
 
           children: [
+            informacion(
+              Icons.location_on,
+              'Direcci\u00f3n de recogida',
+              datos['direccionRecogida'] ??
+                  'Direcci\u00f3n disponible al aceptar',
+            ),
+            NavegacionServicio(
+              direccion: datos['direccionRecogida']?.toString() ?? '',
+              titulo: 'Mapa de recogida',
+            ),
+            informacion(
+              Icons.flag,
+              'Direcci\u00f3n de entrega',
+              datos['direccionEntrega'] ??
+                  'Direcci\u00f3n disponible al aceptar',
+            ),
+            NavegacionServicio(
+              direccion: datos['direccionEntrega']?.toString() ?? '',
+              titulo: 'Mapa de entrega',
+            ),
+            const Divider(),
             const Row(
               children: [
                 Icon(Icons.delivery_dining, color: Colors.green, size: 30),
@@ -1443,11 +1465,19 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                   'Dirección de recogida',
                   datos['direccionRecogida'],
                 ),
+                NavegacionServicio(
+                  direccion: datos['direccionRecogida']?.toString() ?? '',
+                  titulo: 'Navegar a recogida',
+                ),
 
                 informacion(
                   Icons.flag,
                   'Dirección de entrega',
                   datos['direccionEntrega'],
+                ),
+                NavegacionServicio(
+                  direccion: datos['direccionEntrega']?.toString() ?? '',
+                  titulo: 'Navegar a entrega',
                 ),
 
                 informacion(
