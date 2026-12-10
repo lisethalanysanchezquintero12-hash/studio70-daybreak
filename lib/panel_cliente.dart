@@ -8,6 +8,7 @@ import 'firebase_conexiones.dart';
 import 'servicio_auth_cliente.dart';
 import 'solicitar_mensajero.dart';
 import 'rastrear_envio.dart';
+import 'identidad_mensajero_rastreo.dart';
 
 class PanelCliente extends StatefulWidget {
   const PanelCliente({super.key});
@@ -431,6 +432,20 @@ class _PanelClienteState extends State<PanelCliente> {
                 Text('Valor: $precioTexto'),
                 const SizedBox(height: 8),
                 Text('Estado: ${_tituloEstado(estado)}'),
+                if (const {
+                      'asignado',
+                      'recogido',
+                      'en_camino',
+                    }.contains(estado) &&
+                    datos['mensajeroId'] is String &&
+                    (datos['mensajeroId'] as String).isNotEmpty)
+                  IdentidadMensajeroRastreo(
+                    key: ValueKey(
+                      '$_uid:${documento.id}:'
+                      '${datos['mensajeroId']}:$estado',
+                    ),
+                    servicioId: documento.id,
+                  ),
                 const Divider(height: 32),
                 const Text(
                   'Progreso del servicio',

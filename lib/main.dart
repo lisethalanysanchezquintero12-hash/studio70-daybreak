@@ -190,7 +190,7 @@ class Inicio extends StatelessWidget {
         top: false,
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(25),
+            padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -198,18 +198,18 @@ class Inicio extends StatelessWidget {
                   borderRadius: BorderRadius.circular(24),
                   child: Image.asset(
                     'assets/branding/studio70_logo.png',
-                    width: 280,
-                    height: 280,
+                    width: 180,
+                    height: 180,
                     fit: BoxFit.contain,
                     semanticLabel: 'Studio 70 - Mensajería a tu alcance',
                   ),
                 ),
 
-                const SizedBox(height: 18),
+                const SizedBox(height: 12),
 
                 const Text('Medellín y Valle de Aburrá'),
 
-                const SizedBox(height: 35),
+                const SizedBox(height: 20),
 
                 // SOLICITAR MENSAJERO
                 ElevatedButton.icon(
@@ -230,7 +230,7 @@ class Inicio extends StatelessWidget {
                   label: const Text('Solicitar mensajero'),
                 ),
 
-                const SizedBox(height: 15),
+                const SizedBox(height: 10),
 
                 // RASTREAR ENVIO
                 ElevatedButton.icon(
@@ -251,7 +251,7 @@ class Inicio extends StatelessWidget {
                   label: const Text('Rastrear mi envío'),
                 ),
 
-                const SizedBox(height: 15),
+                const SizedBox(height: 10),
 
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
@@ -271,7 +271,7 @@ class Inicio extends StatelessWidget {
                   label: const Text('Mi cuenta de cliente'),
                 ),
 
-                const SizedBox(height: 15),
+                const SizedBox(height: 10),
 
                 if (usarEmuladores && kDebugMode) ...[
                   // BOTON TEMPORAL DE COTIZACIONES
@@ -293,11 +293,11 @@ class Inicio extends StatelessWidget {
                     label: const Text('Probar cotización'),
                   ),
                 ],
-                const SizedBox(height: 30),
+                const SizedBox(height: 20),
 
                 const Text('Tu envío, nuestro compromiso.'),
 
-                const SizedBox(height: 25),
+                const SizedBox(height: 16),
 
                 if (NotificacionesFcm.instancia.modoPruebas &&
                     NotificacionesFcm.instancia.habilitado) ...[
@@ -363,7 +363,7 @@ class Inicio extends StatelessWidget {
                     icon: const Icon(Icons.cloud_done),
                     label: const Text('Registrar FCM de prueba'),
                   ),
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 10),
                 ],
                 // ACCESO ADMINISTRATIVO
                 OutlinedButton.icon(
