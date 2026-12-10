@@ -1,0 +1,1060 @@
+:root {
+    --yellow: #ffd600;
+    --black: #101010;
+    --white: #ffffff;
+    --gray: #666666;
+    --surface: #f5f5f5;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 90px;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, Helvetica, sans-serif;
+    color: var(--black);
+    background: var(--white);
+    line-height: 1.6;
+}
+
+button, input {
+    font: inherit;
+}
+
+button, a {
+    -webkit-tap-highlight-color: transparent;
+}
+
+a {
+    text-decoration: none;
+    color: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+img {
+    max-width: 100%;
+    display: block;
+}
+
+.container {
+    width: min(1180px, 92%);
+    margin: 0 auto;
+}
+
+.header {
+    background: var(--black);
+    color: var(--white);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    border-bottom: 1px solid #333;
+}
+
+.navigation {
+    min-height: 78px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 22px;
+    font-weight: 900;
+    white-space: nowrap;
+}
+
+.brand img {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    border-radius: 8px;
+}
+
+.brand strong {
+    color: var(--yellow);
+}
+
+nav {
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+nav a:hover {
+    color: var(--yellow);
+}
+
+.menu-toggle {
+    display: none;
+    background: transparent;
+    color: white;
+    border: 0;
+    font-size: 28px;
+}
+
+.hero {
+    color: white;
+    background: radial-gradient(
+        ellipse at 85% 40%,
+        #343018 0%,
+        #151515 40%,
+        #101010 75%
+    );
+    padding: 90px 0;
+    overflow: hidden;
+}
+
+.hero-grid, .two-columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: 65px;
+}
+
+.eyebrow, .section-tag {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: 2px;
+    margin-bottom: 15px;
+}
+
+.eyebrow {
+    color: var(--yellow);
+}
+
+h1, h2, h3, p {
+    margin-top: 0;
+}
+
+h1 {
+    font-size: clamp(48px, 6.2vw, 88px);
+    letter-spacing: -4px;
+    line-height: 1.02;
+    margin-bottom: 24px;
+}
+
+h1 span {
+    color: var(--yellow);
+}
+
+h2 {
+    font-size: clamp(32px, 4vw, 52px);
+    line-height: 1.1;
+    letter-spacing: -1.8px;
+    margin-bottom: 20px;
+}
+
+h3 {
+    line-height: 1.3;
+}
+
+.hero p {
+    font-size: 18px;
+    color: #c8c8c8;
+    max-width: 510px;
+}
+
+.actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 28px;
+}
+
+.button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    min-height: 52px;
+    padding: 13px 23px;
+    border-radius: 9px;
+    border: 2px solid transparent;
+    font-weight: 800;
+    transition: transform .15s, opacity .15s;
+}
+
+.button:hover {
+    transform: translateY(-2px);
+    opacity: .9;
+}
+
+.button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+    outline: 3px solid #3875e8;
+    outline-offset: 3px;
+}
+
+.primary {
+    background: var(--yellow);
+    color: var(--black);
+}
+
+.outline {
+    border-color: #777;
+    color: white;
+    background: transparent;
+}
+
+.black {
+    background: var(--black);
+    color: white;
+}
+
+.border-black {
+    border-color: var(--black);
+    background: transparent;
+}
+
+.full {
+    width: 100%;
+}
+
+.hero-benefits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    color: #bbb;
+    font-size: 12px;
+    margin-top: 30px;
+}
+
+.hero-art {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-height: 400px;
+}
+
+.logo-circle {
+    width: min(420px, 100%);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--yellow);
+    padding: 16px;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 70px #ffd60018;
+}
+
+.logo-circle img {
+    width: 100%;
+    border-radius: 50%;
+}
+
+.floating-label {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    background: white;
+    color: black;
+    border-radius: 12px;
+    padding: 16px 24px;
+    font-weight: 800;
+    box-shadow: 0 12px 30px #0004;
+}
+
+.benefits {
+    background: var(--yellow);
+    padding: 34px 0;
+}
+
+.benefit-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 30px;
+}
+
+.benefit-grid article {
+    border-left: 2px solid #1114;
+    padding-left: 20px;
+}
+
+.number {
+    font-size: 13px;
+    font-weight: 900;
+}
+
+.benefit-grid h3 {
+    margin: 6px 0;
+    font-size: 23px;
+}
+
+.benefit-grid p {
+    margin: 0;
+    font-size: 14px;
+}
+
+.section {
+    padding: 90px 0;
+}
+
+.light {
+    background: var(--surface);
+}
+
+.dark {
+    background: #171717;
+    color: white;
+}
+
+.dark .section-tag {
+    color: var(--yellow);
+}
+
+.dark p {
+    color: #ccc;
+}
+
+.yellow {
+    background: var(--yellow);
+}
+
+.form-card {
+    background: white;
+    color: var(--black);
+    border: 1px solid #e3e3e3;
+    border-radius: 20px;
+    padding: 32px;
+    box-shadow: 0 12px 40px #0000000c;
+}
+
+.form-card h3 {
+    font-size: 25px;
+    margin-bottom: 24px;
+}
+
+label {
+    display: block;
+    font-weight: 700;
+    font-size: 14px;
+    margin-bottom: 8px;
+}
+
+input {
+    width: 100%;
+    border: 1px solid #d5d5d5;
+    background: #fafafa;
+    border-radius: 8px;
+    padding: 15px;
+    min-height: 52px;
+    margin-bottom: 18px;
+    color: #111;
+}
+
+.feedback {
+    font-size: 13px;
+    color: #555 !important;
+    margin: 12px 0 0;
+}
+
+.feedback:empty {
+    display: none;
+}
+
+.price {
+    border-left: 5px solid var(--yellow);
+    padding-left: 20px;
+    margin-top: 30px;
+}
+
+.price span, .price small {
+    display: block;
+}
+
+.price strong {
+    display: block;
+    font-size: 36px;
+    line-height: 1.3;
+}
+
+.download-card {
+    background: var(--black);
+    color: white;
+    padding: 35px;
+    border-radius: 22px;
+    text-align: center;
+}
+
+.download-card img {
+    width: 130px;
+    margin: 0 auto 20px;
+    border-radius: 18px;
+}
+
+.download-card h3 {
+    font-size: 26px;
+}
+
+.download-card p {
+    color: #ccc;
+}
+
+.download-card small {
+    display: block;
+    margin-top: 12px;
+    color: #aaa;
+}
+
+.center {
+    text-align: center;
+}
+
+.centered {
+    justify-content: center;
+}
+
+.coverage {
+    background: white;
+}
+
+.municipalities {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    max-width: 800px;
+    margin: 30px auto;
+}
+
+.municipalities span {
+    background: #f5f5f5;
+    border: 1px solid #ddd;
+    padding: 10px 20px;
+    border-radius: 30px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.coverage-note {
+    color: var(--gray);
+    font-size: 14px;
+}
+
+footer {
+    background: var(--black);
+    color: white;
+    padding: 50px 0 0;
+}
+
+.footer-grid {
+    display: flex;
+    justify-content: space-between;
+    gap: 30px;
+}
+
+footer h3 {
+    font-size: 28px;
+    margin-bottom: 10px;
+}
+
+footer h3 span {
+    color: var(--yellow);
+}
+
+footer p {
+    color: #aaa;
+    font-size: 14px;
+    margin-bottom: 5px;
+}
+
+.footer-links {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.footer-links button {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: #ccc;
+    text-align: left;
+}
+
+.copyright {
+    text-align: center;
+    font-size: 12px;
+    color: #aaa;
+    padding: 25px 12px;
+    margin-top: 35px;
+    border-top: 1px solid #333;
+}
+
+.preview-banner {
+    background: #eee;
+    color: #333;
+    text-align: center;
+    font-size: 12px;
+    padding: 8px;
+}
+
+dialog {
+    border: 0;
+    border-radius: 18px;
+    padding: 30px;
+    width: min(420px, 90%);
+    box-shadow: 0 20px 60px #0004;
+}
+
+dialog::backdrop {
+    background: #0009;
+}
+
+@media (max-width: 800px) {
+    .menu-toggle {
+        display: block;
+    }
+
+    nav {
+        display: none;
+        position: absolute;
+        top: 78px;
+        left: 0;
+        right: 0;
+        padding: 25px;
+        background: #171717;
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    nav.open {
+        display: flex;
+    }
+
+    .hero-grid, .two-columns {
+        grid-template-columns: 1fr;
+        gap: 35px;
+    }
+
+    .hero {
+        padding: 55px 0;
+    }
+
+    .hero-art {
+        min-height: 280px;
+    }
+
+    .logo-circle {
+        width: min(300px, 90%);
+    }
+
+    .floating-label {
+        font-size: 13px;
+        padding: 12px 18px;
+    }
+
+    .section {
+        padding: 55px 0;
+    }
+
+    .benefit-grid {
+        gap: 12px;
+    }
+
+    .benefit-grid article {
+        padding-left: 10px;
+    }
+
+    .benefit-grid h3 {
+        font-size: 19px;
+    }
+
+    .benefit-grid p {
+        font-size: 12px;
+    }
+
+    .form-card {
+        padding: 24px;
+    }
+
+    .footer-grid {
+        flex-direction: column;
+    }
+}
+
+@media (max-width: 440px) {
+    h1 {
+        font-size: 48px;
+        letter-spacing: -2.5px;
+    }
+
+    .actions .button {
+        width: 100%;
+    }
+
+    .brand {
+        font-size: 19px;
+    }
+
+    .hero-benefits {
+        flex-direction: column;
+        gap: 6px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    .button {
+        transition: none;
+    }
+}
+
+/* STUDIO 70 - Servicio puerta a puerta */
+
+.door-service {
+    margin-top: 26px;
+    padding: 22px;
+    background: #ffffff;
+    border: 1px solid #e1e1e1;
+    border-left: 5px solid #ffd600;
+    border-radius: 14px;
+    box-shadow: 0 8px 25px #00000008;
+}
+
+.door-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.door-heading h3 {
+    font-size: 20px;
+    margin: 0;
+    line-height: 1.3;
+}
+
+.door-icon {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    flex-shrink: 0;
+    background: #ffd600;
+    border-radius: 10px;
+    font-size: 25px;
+}
+
+.door-service p {
+    font-size: 15px;
+    color: #444444;
+    margin-bottom: 15px;
+}
+
+.door-policy {
+    padding-top: 14px;
+    border-top: 1px solid #eeeeee;
+    font-size: 14px;
+    color: #222222;
+}
+
+.door-service small {
+    display: block;
+    margin-top: 12px;
+    font-size: 12px;
+    color: #666666;
+}
+
+@media (max-width: 440px) {
+    .door-service {
+        padding: 17px;
+    }
+
+    .door-heading h3 {
+        font-size: 18px;
+    }
+}
+
+/* STUDIO 70 - Cotizador real */
+
+[hidden] {
+    display: none !important;
+}
+
+.address-field {
+    position: relative;
+    margin-bottom: 18px;
+}
+
+.address-field input {
+    margin-bottom: 0;
+}
+
+.address-results {
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 9px;
+    margin-top: 5px;
+    max-height: 260px;
+    overflow-y: auto;
+    box-shadow: 0 8px 25px #00000012;
+}
+
+.address-option {
+    display: block;
+    width: 100%;
+    background: white;
+    border: 0;
+    border-bottom: 1px solid #eee;
+    padding: 13px;
+    color: #111;
+    font-size: 14px;
+    text-align: left;
+}
+
+.address-option:hover,
+.address-option:focus-visible {
+    background: #fff5bc;
+}
+
+.address-status {
+    display: block;
+    font-size: 12px;
+    margin-top: 5px;
+    color: #555;
+}
+
+.google-credit {
+    display: block;
+    font-size: 11px;
+    color: #666;
+    margin-bottom: 12px;
+}
+
+.button:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.quote-result {
+    margin-top: 22px;
+    padding: 20px;
+    border: 1px solid #ddd;
+    border-radius: 14px;
+    background: #fafafa;
+}
+
+.quote-metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.quote-metrics small,
+.quote-total small {
+    display: block;
+    color: #666;
+    font-size: 12px;
+}
+
+.quote-metrics strong {
+    display: block;
+    font-size: 21px;
+}
+
+.quote-total {
+    border-top: 1px solid #ddd;
+    margin-top: 18px;
+    padding-top: 15px;
+}
+
+.quote-total strong {
+    display: block;
+    font-size: clamp(26px, 5vw, 38px);
+    color: #111;
+}
+
+.quote-included {
+    font-size: 13px;
+    color: #333;
+    margin: 12px 0;
+}
+
+#quote-expiration {
+    display: block;
+    color: #555;
+    margin-bottom: 15px;
+}
+
+#continue-order {
+    margin-bottom: 8px;
+}
+
+/* STUDIO 70 - Confirmacion de pedidos */
+
+.order-details {
+    margin-top: 22px;
+    border-top: 1px solid #ddd;
+    padding-top: 20px;
+}
+
+.order-details h3 {
+    margin-bottom: 18px;
+}
+
+.order-details textarea {
+    width: 100%;
+    padding: 14px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    font: inherit;
+    resize: vertical;
+    background: #fff;
+    color: #111;
+    margin-bottom: 15px;
+}
+
+.order-notice {
+    font-size: 13px;
+    padding: 12px;
+    background: #fff7ce;
+    border-radius: 8px;
+    color: #333;
+}
+
+.order-consent {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13px;
+    margin: 18px 0;
+}
+
+.order-consent input {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    accent-color: #ffd600;
+}
+
+#order-feedback {
+    font-size: 13px;
+    margin-top: 12px;
+    overflow-wrap: anywhere;
+}
+
+.order-success {
+    padding: 24px;
+    background: #f4fff5;
+    border: 1px solid #b9ddbd;
+    border-radius: 14px;
+    margin-top: 20px;
+    text-align: center;
+    color: #111;
+}
+
+.order-check {
+    background: #198038;
+    color: #fff;
+    border-radius: 50%;
+    width: 58px;
+    height: 58px;
+    display: grid;
+    place-items: center;
+    font-size: 30px;
+    margin: 0 auto 16px;
+}
+
+#order-final-price {
+    display: block;
+    font-size: 30px;
+    margin-bottom: 20px;
+}
+
+#order-tracking-code {
+    display: block;
+    padding: 14px;
+    margin: 12px 0;
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+    font-size: 17px;
+    font-weight: bold;
+    user-select: all;
+}
+
+.order-success .button {
+    margin-top: 12px;
+}
+
+/* STUDIO70_RASTREO_ESTILOS */
+
+#tracking-messenger[hidden],
+#tracking-progress[hidden] {
+    display: none !important;
+}
+
+#tracking-messenger {
+    background: #f8fafc !important;
+    border: 1px solid #dce3e9 !important;
+    color: #17212b !important;
+}
+
+#tracking-messenger h3,
+#tracking-messenger strong {
+    color: #17212b !important;
+}
+
+#tracking-messenger .s70-dato-mensajero {
+    color: #374151 !important;
+    font-size: 14px;
+    line-height: 1.5;
+    opacity: 1 !important;
+}
+
+#tracking-messenger .s70-placa {
+    display: inline-block;
+    background: #ffd600;
+    color: #111111 !important;
+    border: 2px solid #111111;
+    border-radius: 5px;
+    padding: 5px 12px;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+#tracking-feedback.s70-estado-activo,
+#tracking-feedback.s70-estado-entregado,
+#tracking-feedback.s70-estado-cancelado {
+    padding: 12px;
+    border-radius: 8px;
+    font-weight: 700;
+    line-height: 1.5;
+}
+
+#tracking-feedback.s70-estado-activo {
+    background: #fff4bf;
+    color: #332900 !important;
+}
+
+#tracking-feedback.s70-estado-entregado {
+    background: #dcfce7;
+    color: #166534 !important;
+}
+
+#tracking-feedback.s70-estado-cancelado {
+    background: #fee2e2;
+    color: #991b1b !important;
+}
+
+#tracking-progress {
+    margin-top: 18px;
+    padding: 16px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #17212b;
+}
+
+#tracking-progress h3 {
+    color: #17212b !important;
+    margin: 0 0 18px;
+    font-size: 17px;
+}
+
+#tracking-progress .s70-etapas {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+#tracking-progress .s70-etapa {
+    display: flex;
+    position: relative;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 0 0 20px;
+    margin: 0;
+}
+
+#tracking-progress .s70-etapa:last-child {
+    padding-bottom: 0;
+}
+
+#tracking-progress .s70-etapa:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    width: 2px;
+    top: 32px;
+    bottom: 0;
+    left: 15px;
+    background: #d1d5db;
+}
+
+#tracking-progress .s70-etapa.completada::after {
+    background: #15803d;
+}
+
+#tracking-progress .s70-indicador {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: #e5e7eb;
+    color: #374151;
+    font-size: 14px;
+    font-weight: 800;
+}
+
+#tracking-progress .completada .s70-indicador {
+    background: #15803d;
+    color: #ffffff;
+}
+
+#tracking-progress .actual .s70-indicador {
+    background: #ffd600;
+    color: #111111;
+}
+
+#tracking-progress .s70-etapa strong {
+    display: block;
+    color: #17212b !important;
+    font-size: 14px;
+}
+
+#tracking-progress .s70-etapa small {
+    display: block;
+    margin-top: 3px;
+    color: #4b5563 !important;
+    font-size: 12px;
+}
+
+#tracking-progress .pendiente strong {
+    color: #6b7280 !important;
+}
+
+@media (max-width: 480px) {
+    #tracking-progress,
+    #tracking-messenger {
+        padding: 12px !important;
+    }
+}
+
+/* FIN STUDIO70_RASTREO_ESTILOS */

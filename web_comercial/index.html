@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="es-CO">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <meta name="description"
+          content="STUDIO 70. Servicio de mensajeria en Medellin y Valle de Aburra.">
+    <meta name="theme-color" content="#101010">
+    <title>STUDIO 70 | Mensajería a tu alcance</title>
+    <link rel="icon" href="assets/studio70_logo.png">
+    <link rel="stylesheet" href="estilos.css">
+    <script src="app.js" defer></script>
+</head>
+<body>
+
+<header class="header">
+    <div class="container navigation">
+        <a class="brand" href="#inicio">
+            <img src="assets/studio70_logo.png"
+                 alt="Studio 70">
+            <span>STUDIO <strong>70</strong></span>
+        </a>
+
+        <button class="menu-toggle"
+                id="menu-toggle"
+                aria-label="Abrir menú"
+                aria-controls="navigation-links"
+                aria-expanded="false">
+            ☰
+        </button>
+
+        <nav id="navigation-links">
+            <a href="#inicio">Inicio</a>
+            <a href="#cotizar">Cotizar</a>
+            <a href="#rastrear">Rastrear</a>
+            <a href="#mensajeros">Mensajeros</a>
+            <a href="#clientes">Mi cuenta</a>
+        </nav>
+    </div>
+</header>
+
+<main>
+
+<section class="hero" id="inicio">
+    <div class="container hero-grid">
+
+        <div class="hero-content">
+            <span class="eyebrow">
+                MEDELLÍN Y VALLE DE ABURRÁ
+            </span>
+
+            <h1>
+                Mensajería<br>
+                <span>a tu alcance.</span>
+            </h1>
+
+            <p>
+                Conecta con nuestros mensajeros,
+                cotiza tus envíos y consulta el estado
+                de tus pedidos desde un solo lugar.
+            </p>
+
+            <div class="actions">
+                <a class="button primary"
+                   href="#cotizar">
+                    Solicitar mensajero
+                </a>
+
+                <a class="button outline"
+                   href="#rastrear">
+                    Rastrear envío
+                </a>
+            </div>
+
+            <div class="hero-benefits">
+                <span>✓ Cotización anticipada</span>
+                <span>✓ Rastreo de pedidos</span>
+                <span>✓ Mensajeros verificados</span>
+            </div>
+        </div>
+
+        <div class="hero-art">
+            <div class="logo-circle">
+                <img src="assets/studio70_logo.png"
+                     alt="Studio 70 Mensajería">
+            </div>
+            <div class="floating-label">
+                Tu envío, nuestra misión.
+            </div>
+        </div>
+
+    </div>
+</section>
+
+<section class="benefits">
+    <div class="container benefit-grid">
+        <article>
+            <span class="number">01</span>
+            <h3>Cotiza</h3>
+            <p>Conoce el precio antes de solicitar.</p>
+        </article>
+
+        <article>
+            <span class="number">02</span>
+            <h3>Solicita</h3>
+            <p>Encuentra un mensajero disponible.</p>
+        </article>
+
+        <article>
+            <span class="number">03</span>
+            <h3>Rastrea</h3>
+            <p>Consulta el progreso de tu envío.</p>
+        </article>
+    </div>
+</section>
+
+<section class="section light" id="cotizar">
+    <div class="container two-columns">
+        <div>
+            <span class="section-tag">ENVÍOS</span>
+            <h2>¿A dónde vamos hoy?</h2>
+            <p>
+                Ingresa las direcciones de recogida
+                y entrega para conocer el valor
+                de tu servicio.
+            </p>
+
+            <div class="price">
+                <span>Tarifa mínima</span>
+                <strong>$6.000 COP</strong>
+                <small>
+                    Tarifa base de $1.500 por kilómetro.
+                </small>
+            </div>
+
+            <div class="door-service">
+                <div class="door-heading">
+                    <span class="door-icon" aria-hidden="true">
+                        &#128230;
+                    </span>
+                    <h3>Servicio puerta a puerta incluido</h3>
+                </div>
+
+                <p>
+                    Recogemos tu paquete en la puerta
+                    de tu casa, oficina o negocio y
+                    lo entregamos directamente en la
+                    puerta del destinatario, sin costo
+                    adicional por este servicio.
+                </p>
+
+                <div class="door-policy">
+                    <strong>
+                        No dejamos tus paquetes en portería,
+                    </strong>
+                    salvo que el cliente lo solicite
+                    expresamente.
+                </div>
+
+                <small>
+                    Sujeto a las condiciones de acceso
+                    del inmueble.
+                </small>
+            </div>
+        </div>
+
+        <form class="form-card" id="quote-form">
+    <h3>Cotiza tu envío</h3>
+
+    <label for="origin">Dirección de recogida</label>
+
+    <div class="address-field">
+        <input id="origin"
+               type="text"
+               maxlength="200"
+               autocomplete="off"
+               placeholder="Escribe la dirección de recogida"
+               required>
+
+        <div id="origin-results"
+             class="address-results"
+             hidden></div>
+
+        <small id="origin-status"
+               class="address-status"
+               role="status"></small>
+    </div>
+
+    <label for="destination">Dirección de entrega</label>
+
+    <div class="address-field">
+        <input id="destination"
+               type="text"
+               maxlength="200"
+               autocomplete="off"
+               placeholder="Escribe la dirección de entrega"
+               required>
+
+        <div id="destination-results"
+             class="address-results"
+             hidden></div>
+
+        <small id="destination-status"
+               class="address-status"
+               role="status"></small>
+    </div>
+
+    <small class="google-credit">
+        Direcciones proporcionadas por Google Maps.
+    </small>
+
+    <button class="button primary full"
+            id="calculate-price"
+            type="submit"
+            disabled>
+        Calcular precio
+    </button>
+
+    <p class="feedback"
+       id="quote-feedback"
+       role="status"></p>
+
+    <div id="quote-result"
+         class="quote-result"
+         aria-live="polite"
+         hidden>
+
+        <div class="quote-metrics">
+            <div>
+                <small>Distancia real</small>
+                <strong id="quote-distance"></strong>
+            </div>
+
+            <div>
+                <small>Tiempo estimado de ruta</small>
+                <strong id="quote-duration"></strong>
+            </div>
+        </div>
+
+        <div class="quote-total">
+            <small>Valor total del envío</small>
+            <strong id="quote-price"></strong>
+        </div>
+
+        <p class="quote-included">
+            &#10003; Servicio puerta a puerta incluido
+        </p>
+
+        <small id="quote-expiration"></small>
+
+        <button type="button"
+                class="button black full"
+                id="continue-order"
+                disabled>
+            Continuar con mi envío
+        </button>
+
+        <div id="order-details" class="order-details" hidden>
+    <h3>Completa tu envío</h3>
+
+    <label for="order-name">Nombre de contacto</label>
+    <input id="order-name"
+           type="text"
+           maxlength="100"
+           autocomplete="name"
+           placeholder="Nombre completo">
+
+    <label for="order-phone">Teléfono de contacto</label>
+    <input id="order-phone"
+           type="tel"
+           maxlength="30"
+           autocomplete="tel"
+           placeholder="Número de celular">
+
+    <label for="order-description">Descripción del paquete</label>
+    <textarea id="order-description"
+              maxlength="500"
+              rows="4"
+              placeholder="Describe el paquete y las indicaciones de entrega"></textarea>
+
+    <p class="order-notice">
+        Recogemos y entregamos puerta a puerta.
+        Solo dejamos el paquete en portería
+        cuando el cliente lo solicita.
+    </p>
+
+    <label class="order-consent">
+        <input id="order-consent" type="checkbox">
+        Confirmo las direcciones, los datos de contacto
+        y el valor de este envío.
+    </label>
+
+    <button id="confirm-order"
+            type="button"
+            class="button primary full">
+        Confirmar pedido
+    </button>
+
+    <p id="order-feedback"
+       role="status"
+       aria-live="polite"></p>
+</div>
+    </div>
+
+<section id="order-success"
+         class="order-success"
+         aria-live="polite"
+         hidden>
+    <div class="order-check">&#10003;</div>
+
+    <h3>¡Servicio confirmado!</h3>
+
+    <p>Tu solicitud fue registrada correctamente.</p>
+
+    <p>Valor del envío:</p>
+    <strong id="order-final-price"></strong>
+
+    <p>Tu código de rastreo:</p>
+    <code id="order-tracking-code"></code>
+
+    <button type="button"
+            id="copy-tracking-code"
+            class="button primary full">
+        Copiar código de rastreo
+    </button>
+
+    <p id="order-copy-feedback" role="status"></p>
+
+    <p>Guarda este código para consultar tu envío.</p>
+
+    <button type="button"
+            id="new-order"
+            class="button black full">
+        Solicitar otro envío
+    </button>
+</section>
+</form>
+    </div>
+</section>
+
+<section class="section dark" id="rastrear">
+    <div class="container two-columns">
+
+        <div>
+            <span class="section-tag">SEGUIMIENTO</span>
+            <h2>Tu envío, siempre contigo.</h2>
+            <p>
+                Consulta el estado de tu pedido
+                mediante su código de seguimiento.
+            </p>
+        </div>
+
+        <form class="form-card" id="tracking-form">
+            <h3>Rastrear mi envío</h3>
+
+            <label for="tracking-code">
+                Código de seguimiento
+            </label>
+
+            <input id="tracking-code"
+                   type="text"
+                   placeholder="Ingresa tu código"
+                   required>
+
+            <button class="button primary full"
+                    type="submit">
+                Consultar envío
+            </button>
+
+            <p class="feedback"
+               id="tracking-feedback"
+               role="status"></p>
+        </form>
+    </div>
+</section>
+
+<section class="section yellow" id="mensajeros">
+    <div class="container two-columns">
+
+        <div>
+            <span class="section-tag">TRABAJA CON NOSOTROS</span>
+
+            <h2>Tu tiempo.<br>Tu ruta.<br>Tus oportunidades.</h2>
+
+            <p>
+                Únete a STUDIO 70 y recibe
+                solicitudes de mensajería según
+                tu disponibilidad.
+            </p>
+
+            <div class="actions">
+                <button class="button black"
+                        data-preview="Registro de mensajeros">
+                    Registrarme como mensajero
+                </button>
+            </div>
+        </div>
+
+        <div class="download-card">
+            <img src="assets/studio70_logo.png"
+                 alt="Aplicación Studio 70">
+
+            <h3>STUDIO 70 para Android</h3>
+
+            <p>
+                Gestiona tus servicios y consulta
+                tus movimientos desde tu celular.
+            </p>
+
+            <button class="button primary full"
+                    data-preview="Descarga de aplicación">
+                Descargar aplicación
+            </button>
+
+            <small>Versión 1.0.5</small>
+        </div>
+    </div>
+</section>
+
+<section class="section light" id="clientes">
+    <div class="container center">
+        <span class="section-tag">MI CUENTA</span>
+        <h2>Todos tus envíos en un solo lugar.</h2>
+        <p>
+            Crea tu cuenta y consulta
+            el historial de tus solicitudes.
+        </p>
+
+        <div class="actions centered">
+            <button class="button black"
+                    data-preview="Ingreso de clientes">
+                Iniciar sesión
+            </button>
+
+            <button class="button border-black"
+                    data-preview="Registro de clientes">
+                Crear cuenta
+            </button>
+        </div>
+    </div>
+</section>
+
+<section class="section coverage">
+    <div class="container center">
+        <span class="section-tag">COBERTURA</span>
+        <h2>Medellín y Valle de Aburrá</h2>
+
+        <div class="municipalities">
+            <span>Medellín</span>
+            <span>Bello</span>
+            <span>Envigado</span>
+            <span>Itagüí</span>
+            <span>Sabaneta</span>
+            <span>La Estrella</span>
+            <span>Copacabana</span>
+            <span>Girardota</span>
+            <span>Barbosa</span>
+            <span>Caldas</span>
+        </div>
+
+        <p class="coverage-note">
+            Servicio sujeto a disponibilidad
+            y validación de la ruta.
+        </p>
+    </div>
+</section>
+
+</main>
+
+<footer>
+    <div class="container footer-grid">
+
+        <div>
+            <h3>STUDIO <span>70</span></h3>
+            <p>Mensajería a tu alcance.</p>
+            <p>Medellín, Colombia.</p>
+        </div>
+
+        <div class="footer-links">
+            <button data-preview="Política de privacidad">
+                Política de privacidad
+            </button>
+
+            <button data-preview="Términos y condiciones">
+                Términos y condiciones
+            </button>
+        </div>
+
+    </div>
+
+    <div class="copyright">
+        © 2026 STUDIO 70. Todos los derechos reservados.
+    </div>
+</footer>
+
+<dialog id="preview-dialog">
+    <h3 id="dialog-title">STUDIO 70</h3>
+    <p>
+        Esta función se encuentra en integración.
+        La vista actual es una versión de diseño local.
+    </p>
+    <button class="button primary full"
+            id="close-dialog">
+        Entendido
+    </button>
+</dialog>
+
+<div class="preview-banner">
+    Vista previa local · Servicios aún no habilitados
+</div>
+
+</body>
+</html>

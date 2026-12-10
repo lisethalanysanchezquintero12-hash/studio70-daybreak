@@ -71,5 +71,25 @@
                   },
     "storage":  {
                     "rules":  "storage.rules"
+                },
+    "hosting":  {
+                    "public":  "web_comercial",
+                    "ignore":  [
+                                   "firebase.json",
+                                   "**/.*",
+                                   "**/node_modules/**",
+                                   "**/diagnostico*",
+                                   "**/*.bak",
+                                   "**/*.bak_*",
+                                   "**/*.backup*",
+                                   "**/*.local",
+                                   "**/*.log",
+                                   "**/*.pem",
+                                   "**/*.key",
+                                   "**/*.jks",
+                                   "**/*.keystore",
+                                   "**/*serviceAccount*.json",
+                                   "**/*service-account*.json"
+                               ]
                 }
 }
