@@ -85,7 +85,7 @@ const funcionesPermitidas = new Set([
     "buscarDirecciones",
     "obtenerUbicacion",
     "cotizarServicio",
-    "confirmarServicio", "consultarMensajeroDelEnvio"
+    "registrarCliente", "confirmarServicio", "consultarMensajeroDelEnvio"
 ]);
 
 export async function llamarServicio(nombre, datos) {

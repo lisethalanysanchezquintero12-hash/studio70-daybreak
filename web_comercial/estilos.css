@@ -1058,3 +1058,368 @@ dialog::backdrop {
 }
 
 /* FIN STUDIO70_RASTREO_ESTILOS */
+
+/* STUDIO70_PANEL_COMERCIAL_ESTILOS_V1 */
+
+#s70-panel-accesos[hidden] {
+    display: none !important;
+}
+
+#s70-panel-accesos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 16px 0;
+}
+
+#s70-panel-accesos .s70-panel-acceso {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 7px;
+    padding: 16px;
+    min-height: 95px;
+    border: 1px solid #dedede;
+    border-radius: 14px;
+    background: #f7f7f7;
+    color: #161616;
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    overflow-wrap: anywhere;
+}
+
+#s70-panel-accesos .s70-panel-acceso:first-child {
+    grid-column: 1 / -1;
+    background: #ffd600;
+    border-color: #ffd600;
+}
+
+#s70-panel-accesos .s70-panel-acceso strong {
+    font-size: 16px;
+    line-height: 1.3;
+}
+
+#s70-panel-accesos .s70-panel-acceso span {
+    font-size: 13px;
+    line-height: 1.4;
+    font-weight: 400;
+}
+
+#s70-panel-accesos .s70-panel-acceso:focus-visible {
+    outline: 3px solid #171717;
+    outline-offset: 3px;
+}
+
+@media (max-width: 380px) {
+    #s70-panel-accesos {
+        grid-template-columns: 1fr;
+    }
+}
+
+
+/* STUDIO70_PANEL_ESCRITORIO_V1 */
+
+/* Solo cuentas de clientes confirmadas */
+
+dialog:has(#s70-panel-accesos:not([hidden])) {
+    box-sizing: border-box;
+    width: min(1240px, 94vw) !important;
+    max-width: 94vw !important;
+    max-height: 92vh !important;
+    padding: clamp(20px, 3vw, 40px) !important;
+    border: 0;
+    border-radius: 22px;
+    background: #ffffff;
+    box-shadow: 0 24px 90px rgba(0,0,0,.28);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+dialog:has(#s70-panel-accesos:not([hidden]))::backdrop {
+    background: rgba(0,0,0,.72);
+    backdrop-filter: blur(4px);
+}
+
+dialog:has(#s70-panel-accesos:not([hidden])) h2 {
+    font-size: clamp(28px, 3vw, 42px);
+    letter-spacing: -1px;
+    margin-bottom: 18px;
+}
+
+dialog:has(#s70-panel-accesos:not([hidden]))
+#s70-panel-accesos {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr 1fr;
+    gap: 18px;
+    margin: 24px 0;
+}
+
+#s70-panel-accesos .s70-panel-acceso {
+    min-height: 150px;
+    padding: 24px;
+    border-radius: 18px;
+    transition: transform .18s ease,
+                box-shadow .18s ease;
+}
+
+#s70-panel-accesos .s70-panel-acceso:first-child {
+    grid-column: auto;
+    background: #ffd600;
+    color: #171717;
+}
+
+#s70-panel-accesos .s70-panel-acceso:not(:first-child) {
+    background: #171717;
+    border-color: #171717;
+    color: #ffffff;
+}
+
+#s70-panel-accesos .s70-panel-acceso strong {
+    font-size: clamp(17px, 2vw, 23px);
+}
+
+#s70-panel-accesos .s70-panel-acceso span {
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+@media (hover: hover) {
+    #s70-panel-accesos .s70-panel-acceso:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 10px 25px rgba(0,0,0,.14);
+    }
+}
+
+@media (max-width: 700px) {
+
+    dialog:has(#s70-panel-accesos:not([hidden])) {
+        width: 96vw !important;
+        max-width: 96vw !important;
+        max-height: 94vh !important;
+        padding: 20px !important;
+        border-radius: 16px;
+    }
+
+    dialog:has(#s70-panel-accesos:not([hidden]))
+    #s70-panel-accesos {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    #s70-panel-accesos .s70-panel-acceso:first-child {
+        grid-column: 1 / -1;
+    }
+
+    #s70-panel-accesos .s70-panel-acceso {
+        min-height: 110px;
+        padding: 15px;
+    }
+}
+
+@media (max-width: 360px) {
+
+    dialog:has(#s70-panel-accesos:not([hidden]))
+    #s70-panel-accesos {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* FIN STUDIO70_PANEL_ESCRITORIO_V1 */
+
+
+/* STUDIO70_CABECERA_CLIENTE_V1 */
+
+#s70-cuenta-dialogo:has(#s70-panel-accesos:not([hidden])) {
+    background: #f5f6f8 !important;
+}
+
+#s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    padding-top: 105px;
+}
+
+/* Cabecera negra */
+
+#s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))::before {
+    content: "STUDIO 70";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 82px;
+    display: flex;
+    align-items: center;
+    padding: 0 24px;
+    box-sizing: border-box;
+    background: #171717;
+    color: #ffd600;
+    border-radius: 16px;
+    font-size: 24px;
+    font-weight: 900;
+    letter-spacing: 1px;
+    pointer-events: none;
+}
+
+/* Correo de la cuenta en la parte superior */
+
+#s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+label[for="s70-correo"] {
+    display: none !important;
+}
+
+#s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+#s70-correo {
+    position: absolute;
+    top: 18px;
+    right: 280px;
+    width: min(320px, 30%) !important;
+    height: 46px;
+    margin: 0 !important;
+    padding: 8px 12px !important;
+    background: #292929 !important;
+    color: #ffffff !important;
+    border: 1px solid #484848 !important;
+    border-radius: 10px;
+    font-size: 14px;
+    text-align: center;
+    opacity: 1;
+    box-sizing: border-box;
+}
+
+/* Boton original de cierre de sesion */
+
+#s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+#s70-salir:not([hidden]) {
+    position: absolute;
+    top: 18px;
+    right: 105px;
+    width: 160px;
+    min-height: 46px;
+    margin: 0 !important;
+    padding: 10px 14px !important;
+    background: #ffd600 !important;
+    color: #171717 !important;
+    border: 1px solid #ffd600 !important;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 800;
+}
+
+/* Boton para cerrar el panel sin cerrar sesion */
+
+#s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+#s70-cuenta-cerrar {
+    position: absolute;
+    top: 18px;
+    right: 15px;
+    width: 76px;
+    min-height: 46px;
+    margin: 0 !important;
+    padding: 8px !important;
+    background: #292929 !important;
+    color: #ffffff !important;
+    border: 1px solid #555555 !important;
+    border-radius: 10px;
+    font-size: 13px;
+}
+
+/* Titulo y contenido */
+
+#s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+#s70-cuenta-titulo {
+    margin-top: 0;
+    margin-bottom: 8px;
+}
+
+#s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+#s70-cuenta-mensaje {
+    color: #167344;
+    font-size: 13px;
+    margin: 8px 0 20px;
+}
+
+#s70-panel-accesos .s70-panel-acceso {
+    box-shadow: 0 4px 15px rgba(0,0,0,.06);
+}
+
+/* Adaptacion para tablets y celulares */
+
+@media (max-width: 900px) {
+
+    #s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden])) {
+        padding-top: 150px;
+    }
+
+    #s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))::before {
+        height: 130px;
+        align-items: flex-start;
+        padding: 18px;
+        font-size: 20px;
+    }
+
+    #s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+    #s70-correo {
+        top: 70px;
+        left: 12px;
+        right: auto;
+        width: calc(100% - 24px) !important;
+        height: 42px;
+        text-align: left;
+    }
+
+    #s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+    #s70-salir:not([hidden]) {
+        top: 12px;
+        right: 82px;
+        width: 120px;
+        font-size: 12px;
+    }
+
+    #s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+    #s70-cuenta-cerrar {
+        top: 12px;
+        right: 10px;
+        width: 64px;
+    }
+}
+
+@media (max-width: 500px) {
+
+    #s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden])) {
+        padding-top: 190px;
+    }
+
+    #s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))::before {
+        height: 170px;
+        padding: 14px;
+        font-size: 20px;
+    }
+
+    #s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+    #s70-correo {
+        top: 55px;
+        font-size: 13px;
+    }
+
+    #s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+    #s70-salir:not([hidden]) {
+        top: 110px;
+        left: 12px;
+        right: auto;
+        width: calc(100% - 24px);
+        min-height: 42px;
+    }
+
+    #s70-cuenta-formulario:has(#s70-panel-accesos:not([hidden]))
+    #s70-cuenta-cerrar {
+        top: 8px;
+        right: 10px;
+        min-height: 36px;
+    }
+}
+
+/* FIN STUDIO70_CABECERA_CLIENTE_V1 */

@@ -292,7 +292,40 @@
         y el valor de este envío.
     </label>
 
-    <button id="confirm-order"
+    <div id="order-consentimientos-legales"
+     style="margin:16px 0;padding:14px;border:1px solid #d9d9d9;border-radius:10px">
+
+    <label style="display:flex;align-items:flex-start;gap:10px;margin:8px 0">
+        <input type="checkbox"
+               id="order-acepta-terminos"
+               style="width:auto;flex-shrink:0;margin-top:4px">
+        <span>
+            He le&iacute;do y acepto los
+            <a href="terminos.html" target="_blank"
+               rel="noopener noreferrer"
+               style="text-decoration:underline">
+                T&eacute;rminos y condiciones
+            </a>.
+        </span>
+    </label>
+
+    <label style="display:flex;align-items:flex-start;gap:10px;margin:12px 0 4px">
+        <input type="checkbox"
+               id="order-acepta-privacidad"
+               style="width:auto;flex-shrink:0;margin-top:4px">
+        <span>
+            Autorizo el tratamiento de mis datos personales
+            para gestionar el servicio, conforme a la
+            <a href="privacidad.html" target="_blank"
+               rel="noopener noreferrer"
+               style="text-decoration:underline">
+                Pol&iacute;tica de privacidad
+            </a>.
+        </span>
+    </label>
+
+</div>
+<button id="confirm-order"
             type="button"
             class="button primary full">
         Confirmar pedido
@@ -391,14 +424,27 @@
             </p>
 
             <div class="actions">
-                <button class="button black"
-                        data-preview="Registro de mensajeros">
+                <a class="button black"
+                   href="#descarga-android">
                     Registrarme como mensajero
-                </button>
+                </a>
             </div>
         </div>
 
-        <div class="download-card">
+        <div class="download-card" id="descarga-android">
+            <h3>Convi&eacute;rtete en mensajero</h3>
+            <p>
+                1. Descarga e instala la aplicaci&oacute;n Android.
+            </p>
+            <p>
+                2. Selecciona la opci&oacute;n de registro de mensajeros.
+            </p>
+            <p>
+                3. Completa tus datos y carga los documentos solicitados.
+            </p>
+            <p>
+                4. Espera la revisi&oacute;n y aprobaci&oacute;n de STUDIO 70.
+            </p>
             <img src="assets/studio70_logo.png"
                  alt="Aplicación Studio 70">
 
@@ -409,10 +455,17 @@
                 tus movimientos desde tu celular.
             </p>
 
-            <button class="button primary full"
-                    data-preview="Descarga de aplicación">
-                Descargar aplicación
-            </button>
+            <a class="button primary full"
+               href="descargas/studio70-1.0.5.apk"
+               download="STUDIO70-1.0.5.apk">
+                Descargar aplicaci&oacute;n
+            </a>
+            <p>
+                Disponible para Android.
+                Descarga directa desde STUDIO 70.
+                Android puede solicitar permiso para instalar
+                aplicaciones desde el navegador.
+            </p>
 
             <small>Versión 1.0.5</small>
         </div>
@@ -430,12 +483,12 @@
 
         <div class="actions centered">
             <button class="button black"
-                    data-preview="Ingreso de clientes">
+                    id="s70-login">
                 Iniciar sesión
             </button>
 
             <button class="button border-black"
-                    data-preview="Registro de clientes">
+                    id="s70-registro">
                 Crear cuenta
             </button>
         </div>
@@ -479,13 +532,13 @@
         </div>
 
         <div class="footer-links">
-            <button data-preview="Política de privacidad">
+            <a href="privacidad.html">
                 Política de privacidad
-            </button>
+            </a>
 
-            <button data-preview="Términos y condiciones">
+            <a href="terminos.html">
                 Términos y condiciones
-            </button>
+            </a>
         </div>
 
     </div>
@@ -511,5 +564,239 @@
     Vista previa local · Servicios aún no habilitados
 </div>
 
+<dialog id="s70-cuenta-dialogo"
+    style="width:min(92%,420px);max-height:90vh;overflow:auto;border:0;border-radius:18px;padding:24px;background:white;color:#171717">
+
+    <form id="s70-cuenta-formulario">
+
+        <button type="button" id="s70-cuenta-cerrar" style="display:block;margin:0 0 12px auto"
+            class="button border-black">Cerrar</button>
+
+        <h2 id="s70-cuenta-titulo">Mi cuenta</h2>
+
+        <div id="s70-cuenta-datos" hidden>
+
+            <label for="s70-nombre">Nombre completo</label>
+            <input id="s70-nombre" type="text"
+                minlength="3" maxlength="100"
+                autocomplete="name"
+                style="display:block;width:100%;padding:12px;margin:8px 0">
+
+            <label for="s70-telefono">Celular</label>
+            <input id="s70-telefono" type="tel"
+                maxlength="10" pattern="3[0-9]{9}"
+                autocomplete="tel-national"
+                style="display:block;width:100%;padding:12px;margin:8px 0">
+
+        </div>
+
+        <label for="s70-correo">Correo electr&oacute;nico</label>
+
+        <input id="s70-correo" type="email"
+            autocomplete="email" maxlength="254"
+            required
+            style="display:block;width:100%;padding:12px;margin:8px 0">
+
+        <label for="s70-clave">Contrase&ntilde;a</label>
+
+        <input id="s70-clave" type="password"
+            autocomplete="current-password"
+            maxlength="128" required
+            style="display:block;width:100%;padding:12px;margin:8px 0">
+
+        <label style="display:flex;align-items:center;gap:8px;margin:10px 0 16px">
+            <input id="s70-mostrar-clave" type="checkbox"
+                style="width:auto">
+            Mostrar contrase&ntilde;a
+        </label>
+
+        <div id="s70-consentimientos-legales" hidden
+     style="margin:14px 0;padding:12px;border:1px solid #d9d9d9;border-radius:10px">
+
+    <label style="display:flex;align-items:flex-start;gap:8px;margin:8px 0">
+        <input type="checkbox"
+               id="s70-acepta-terminos"
+               disabled
+               style="width:auto;flex-shrink:0;margin-top:4px">
+        <span>
+            He le&iacute;do y acepto los
+            <a href="terminos.html" target="_blank"
+               rel="noopener noreferrer"
+               style="text-decoration:underline">
+                T&eacute;rminos y condiciones
+            </a>.
+        </span>
+    </label>
+
+    <label style="display:flex;align-items:flex-start;gap:8px;margin:12px 0 4px">
+        <input type="checkbox"
+               id="s70-acepta-privacidad"
+               disabled
+               style="width:auto;flex-shrink:0;margin-top:4px">
+        <span>
+            Autorizo el tratamiento de mis datos personales
+            para gestionar mi cuenta y los servicios solicitados,
+            conforme a la
+            <a href="privacidad.html" target="_blank"
+               rel="noopener noreferrer"
+               style="text-decoration:underline">
+                Pol&iacute;tica de privacidad
+            </a>.
+        </span>
+    </label>
+
+</div>
+<button id="s70-cuenta-enviar"
+            type="submit" class="button primary full">
+            Continuar
+        </button>
+
+        <button id="s70-verificar"
+            type="button" class="button border-black" hidden>
+            Ya verifiqu&eacute; mi correo
+        </button>
+
+        <button id="s70-reenviar"
+            type="button" class="button border-black" hidden>
+            Reenviar correo
+        </button>
+
+        <button id="s70-recuperar" style="margin-top:12px"
+            type="button" class="button border-black">
+            Recuperar contrase&ntilde;a
+        </button>
+
+        <button id="s70-salir"
+            type="button" class="button border-black" hidden>
+            Cerrar sesi&oacute;n
+        </button>
+
+        <p id="s70-cuenta-mensaje"
+            role="status" aria-live="polite"></p>
+
+    </form>
+</dialog>
+<!-- STUDIO70_COOKIES_PUBLICITARIAS_V1 -->
+
+<style>
+#s70-cookies-banner[hidden],
+#s70-cookies-configurar[hidden] {
+    display: none !important;
+}
+
+#s70-cookies-banner {
+    position: fixed;
+    bottom: 16px;
+    left: 16px;
+    right: 16px;
+    max-width: 540px;
+    margin: auto;
+    padding: 20px;
+    border: 1px solid #ffce00;
+    border-radius: 16px;
+    background: #fff;
+    color: #161616;
+    box-shadow: 0 8px 35px rgba(0,0,0,.22);
+    z-index: 10000;
+    box-sizing: border-box;
+}
+
+#s70-cookies-banner h3 {
+    margin: 0 0 10px;
+    font-size: 19px;
+}
+
+#s70-cookies-banner p {
+    margin: 0 0 14px;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+#s70-cookies-banner a {
+    color: #161616;
+    text-decoration: underline;
+}
+
+.s70-cookies-acciones {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.s70-cookies-acciones button {
+    flex: 1 1 140px;
+    min-height: 44px;
+    padding: 10px;
+    border: 1px solid #161616;
+    border-radius: 9px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+#s70-cookies-aceptar {
+    background: #ffce00;
+    color: #161616;
+}
+
+#s70-cookies-rechazar {
+    background: #fff;
+    color: #161616;
+}
+
+#s70-cookies-configurar {
+    display: block;
+    margin: 12px auto;
+    padding: 8px 12px;
+    background: #fff;
+    color: #161616;
+    border: 1px solid #aaa;
+    border-radius: 8px;
+    cursor: pointer;
+}
+</style>
+
+<button type="button" id="s70-cookies-configurar" hidden>
+    Preferencias de cookies
+</button>
+
+<section id="s70-cookies-banner"
+         aria-labelledby="s70-cookies-titulo"
+         hidden>
+
+    <h3 id="s70-cookies-titulo">
+        Tus preferencias de privacidad
+    </h3>
+
+    <p>
+        Utilizamos tecnolog&iacute;as necesarias para prestar
+        nuestros servicios. Con tu autorizaci&oacute;n,
+        tambi&eacute;n utilizaremos el p&iacute;xel de Meta
+        para medir nuestras campa&ntilde;as publicitarias.
+        Puedes rechazarlo sin afectar tus env&iacute;os.
+    </p>
+
+    <p>
+        Consulta nuestra
+        <a href="privacidad.html"
+           target="_blank"
+           rel="noopener noreferrer">
+            pol&iacute;tica de privacidad
+        </a>.
+    </p>
+
+    <div class="s70-cookies-acciones">
+
+        <button type="button" id="s70-cookies-aceptar">
+            Aceptar publicidad
+        </button>
+
+        <button type="button" id="s70-cookies-rechazar">
+            Rechazar publicidad
+        </button>
+
+    </div>
+</section>
+
+<!-- FIN STUDIO70_COOKIES_PUBLICITARIAS_V1 -->
 </body>
 </html>

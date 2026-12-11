@@ -612,6 +612,21 @@ document.getElementById("close-dialog")
     let confirmando = false;
     let confirmado = false;
     let intentoPendiente = null;
+
+    // STUDIO70_PROTECCION_CUENTAS
+    document.addEventListener(
+        "studio70:comprobar-cambio-cuenta",
+        evento => {
+            if (
+                cotizando ||
+                confirmando ||
+                intentoPendiente !== null ||
+                sesionPendiente
+            ) {
+                evento.preventDefault();
+            }
+        }
+    );
     let propietarioCotizacion = null;
     let version = 0;
     let temporizadorVigencia = null;
@@ -702,6 +717,8 @@ document.getElementById("close-dialog")
         document.getElementById("order-details").hidden = true;
         document.getElementById("continue-order").disabled = true;
         document.getElementById("order-consent").checked = false;
+        document.getElementById("order-acepta-terminos").checked = false;
+        document.getElementById("order-acepta-privacidad").checked = false;
         version++;
         cotizacion = null;
         resultado.hidden = true;
@@ -856,9 +873,13 @@ document.getElementById("close-dialog")
 
             if (
                 typeof ubicacion?.direccion !== "string" ||
-                ubicacion.placeId !== item.placeId ||
+                !ubicacion.direccion.trim() ||
+                typeof ubicacion.placeId !== "string" ||
+                !ubicacion.placeId.trim() ||
                 !Number.isFinite(ubicacion.latitud) ||
-                !Number.isFinite(ubicacion.longitud)
+                !Number.isFinite(ubicacion.longitud) ||
+                Math.abs(ubicacion.latitud) > 90 ||
+                Math.abs(ubicacion.longitud) > 180
             ) {
                 throw new Error("Ubicacion invalida");
             }
@@ -908,6 +929,9 @@ document.getElementById("close-dialog")
         const versionActual = version;
 
         cotizando = true;
+        // STUDIO70_META_INICIO_COTIZACION
+        window.studio70MetaSeguro?.("IniciarCotizacion");
+
         actualizarBoton();
 
         calcular.textContent = "Calculando...";
@@ -947,6 +971,12 @@ document.getElementById("close-dialog")
             }
 
             cotizacion = respuesta;
+            // STUDIO70_META_COTIZACION_COMPLETADA
+            window.studio70MetaSeguro?.(
+                "CotizacionCompletada",
+                respuesta.precioTotal
+            );
+
             propietarioCotizacion = servicios.auth.currentUser?.uid;
 
             document.getElementById("continue-order").disabled = false;
@@ -1027,6 +1057,13 @@ document.getElementById("close-dialog")
     const descripcion = document.getElementById("order-description");
     const consentimiento = document.getElementById("order-consent");
 
+    // STUDIO70_CONSENTIMIENTOS_LEGALES
+    const terminosPedido =
+        document.getElementById("order-acepta-terminos");
+
+    const privacidadPedido =
+        document.getElementById("order-acepta-privacidad");
+
     function bloquearEdicion(bloquear) {
         campos.origin.input.disabled = bloquear;
         campos.destination.input.disabled = bloquear;
@@ -1034,6 +1071,8 @@ document.getElementById("close-dialog")
         telefono.disabled = bloquear;
         descripcion.disabled = bloquear;
         consentimiento.disabled = bloquear;
+        terminosPedido.disabled = bloquear;
+        privacidadPedido.disabled = bloquear;
         continuar.disabled = bloquear;
         actualizarBoton();
     }
@@ -1050,6 +1089,13 @@ document.getElementById("close-dialog")
             return;
         }
 
+        // STUDIO70_META_CHECKOUT
+        if (detalles.hidden) {
+            window.studio70MetaSeguro?.(
+                "InitiateCheckout",
+                cotizacion.precioTotal
+            );
+        }
         detalles.hidden = false;
         estadoPedido.textContent = "";
         nombre.focus();
@@ -1094,6 +1140,20 @@ document.getElementById("close-dialog")
                 return;
             }
 
+            if (!terminosPedido.checked || !privacidadPedido.checked) {
+                estadoPedido.textContent =
+                    "Debes aceptar los t\u00e9rminos y autorizar el tratamiento de datos.";
+                return;
+            }
+
+            // STUDIO70_ENVIO_CONSENTIMIENTO_V1
+            datos.consentimientoLegal = Object.freeze({
+                terminosAceptados: true,
+                privacidadAceptada: true,
+                versionTerminos: "1.0",
+                versionPrivacidad: "1.0"
+            });
+
             intentoPendiente = {
                 datos: Object.freeze(datos),
                 uid: propietarioCotizacion,
@@ -1127,13 +1187,46 @@ document.getElementById("close-dialog")
                 !servicios.auth.currentUser ||
                 servicios.auth.currentUser.uid !== intentoPendiente.uid
             ) {
-                throw new Error("Sesion original no disponible");
+                throw Object.assign(new Error("Sesion original no disponible"), {code: "studio70/sesion-original"});
             }
 
-            const respuesta = await servicios.llamarServicio(
-                "confirmarServicio",
-                intentoPendiente.datos
-            );
+            /* STUDIO70_DIAGNOSTICO_CONFIRMACION_V1 */
+            let respuesta;
+
+            try {
+                await servicios.verificarAppCheck();
+            } catch (error) {
+                throw Object.assign(
+                    new Error("App Check no disponible"),
+                    {code: "studio70/app-check"}
+                );
+            }
+
+            if (
+                !servicios.auth.currentUser ||
+                servicios.auth.currentUser.uid !== intentoPendiente.uid
+            ) {
+                throw Object.assign(
+                    new Error("Sesion original no disponible"),
+                    {code: "studio70/sesion-original"}
+                );
+            }
+
+            try {
+                respuesta = await servicios.llamarServicio(
+                    "confirmarServicio",
+                    intentoPendiente.datos
+                );
+            } catch (error) {
+                if (typeof error?.code === "string") {
+                    throw error;
+                }
+
+                throw Object.assign(
+                    new Error("Comunicacion no verificada"),
+                    {code: "studio70/comunicacion"}
+                );
+            }
 
             if (
                 respuesta?.exitoso !== true ||
@@ -1142,10 +1235,18 @@ document.getElementById("close-dialog")
                 ) ||
                 respuesta.precioTotal !== intentoPendiente.precio
             ) {
-                throw new Error("Confirmacion incompleta");
+                throw Object.assign(new Error("Confirmacion incompleta"), {code: "studio70/respuesta-confirmacion"});
             }
 
             confirmado = true;
+            // STUDIO70_META_PEDIDO_CONFIRMADO
+            if (respuesta.pedidoExistente === false) {
+                window.studio70MetaSeguro?.(
+                    "Lead",
+                    respuesta.precioTotal
+                );
+            }
+
 
             const moneda = new Intl.NumberFormat("es-CO", {
                 style: "currency",
@@ -1270,3 +1371,1921 @@ document.getElementById("close-dialog")
 
     actualizarBoton();
 })();
+
+// STUDIO70_AUTH_CLIENTES_WEB
+(() => {
+    "use strict";
+
+    const $ = id => document.getElementById(id);
+
+    const dialogo = $("s70-cuenta-dialogo");
+    const formulario = $("s70-cuenta-formulario");
+    const correo = $("s70-correo");
+    const clave = $("s70-clave");
+    const nombre = $("s70-nombre");
+    const telefono = $("s70-telefono");
+    const datos = $("s70-cuenta-datos");
+    const enviar = $("s70-cuenta-enviar");
+    const verificar = $("s70-verificar");
+    const reenviar = $("s70-reenviar");
+    const recuperar = $("s70-recuperar");
+    const salir = $("s70-salir");
+    const cerrar = $("s70-cuenta-cerrar");
+
+    let modo = "login";
+    let ocupado = false;
+    let contexto;
+    let ultimoEnvio = 0;
+
+    // STUDIO70_SESION_PERSISTENTE_WEB
+
+    let observadorCuenta = null;
+    let revisionCuenta = 0;
+
+    const botonLogin = $("s70-login");
+    const botonRegistro = $("s70-registro");
+
+    const etiquetaClave =
+        formulario.querySelector('label[for="s70-clave"]');
+
+    const controlMostrar = $("s70-mostrar-clave");
+
+    const etiquetaMostrar =
+        controlMostrar.closest("label");
+
+    const saludoCuenta = document.createElement("p");
+
+    saludoCuenta.hidden = true;
+    saludoCuenta.style.fontWeight = "bold";
+
+    $("s70-cuenta-titulo").after(saludoCuenta);
+
+    function mostrarCredenciales(visible) {
+        clave.value = "";
+        clave.type = "password";
+
+        controlMostrar.checked = false;
+
+        clave.hidden = !visible;
+        clave.required = visible;
+        clave.disabled = !visible;
+
+        if (etiquetaClave) {
+            etiquetaClave.hidden = !visible;
+        }
+
+        if (etiquetaMostrar) {
+            etiquetaMostrar.hidden = !visible;
+            etiquetaMostrar.style.display =
+                visible ? "flex" : "none";
+        }
+    }
+
+    function actualizarBotonesCuenta(activa) {
+        botonLogin.textContent = activa
+            ? "Mi cuenta"
+            : "Iniciar sesi\u00f3n";
+
+        botonRegistro.hidden = activa;
+
+        botonRegistro.style.display =
+            activa ? "none" : "";
+    }
+
+    function limpiarVistaCuenta() {
+        accesosCliente.hidden = true;
+        detenerHistorial();
+
+        saludoCuenta.textContent = "";
+        saludoCuenta.hidden = true;
+
+        formulario.reset();
+
+        correo.value = "";
+        correo.readOnly = false;
+
+        mostrarCredenciales(true);
+        mostrarRegistro(false);
+        mostrarVerificacion(false);
+
+        enviar.hidden = false;
+        enviar.textContent = "Iniciar sesi\u00f3n";
+
+        recuperar.hidden = false;
+        salir.hidden = true;
+
+        modo = "login";
+
+        $("s70-cuenta-titulo").textContent =
+            "Iniciar sesi\u00f3n";
+    }
+
+    async function perfilSesionActual(c) {
+        const auth = c.servicios.auth;
+        const usuario = auth.currentUser;
+
+        if (!usuario ||
+            usuario.isAnonymous ||
+            !usuario.emailVerified) {
+
+            return null;
+        }
+
+        const uid = usuario.uid;
+
+        const token = await usuario.getIdTokenResult(true);
+
+        comprobar(auth, uid);
+
+        if (
+            token.claims.email_verified !== true ||
+            token.signInProvider !== "password"
+        ) {
+            return null;
+        }
+
+        const rol = await identificarCuentaOperativa(c, uid);
+
+        comprobar(auth, uid);
+
+        if (rol) return null;
+
+        const perfil = await consultarPerfil(c, uid);
+
+        comprobar(auth, uid);
+
+        return perfil
+            ? { uid, perfil }
+            : null;
+    }
+
+    /* STUDIO70_PANEL_COMERCIAL_V1 */
+
+    const accesosCliente = document.createElement("nav");
+    accesosCliente.id = "s70-panel-accesos";
+    accesosCliente.hidden = true;
+    accesosCliente.setAttribute("aria-label", "Panel del cliente");
+
+    function crearAccesoCliente(titulo, descripcion, accion) {
+        const boton = document.createElement("button");
+        boton.type = "button";
+        boton.className = "s70-panel-acceso";
+
+        const encabezado = document.createElement("strong");
+        encabezado.textContent = titulo;
+
+        const detalle = document.createElement("span");
+        detalle.textContent = descripcion;
+
+        boton.append(encabezado, detalle);
+        boton.addEventListener("click", accion);
+        return boton;
+    }
+
+    function navegarPanelCliente(destino) {
+        const elemento = document.getElementById(destino);
+        if (!elemento) return;
+
+        if (dialogo.open) {
+            dialogo.close();
+        }
+
+        elemento.scrollIntoView({
+            behavior: "smooth",
+            block: "start"
+        });
+    }
+
+    accesosCliente.append(
+        crearAccesoCliente(
+            "Solicitar mensajero",
+            "Cotiza y solicita un nuevo servicio",
+            () => navegarPanelCliente("quote-form")
+        ),
+        crearAccesoCliente(
+            "Mis env\u00edos",
+            "Consulta tus servicios e historial",
+            () => {
+                const historial = document.getElementById("s70-historial");
+                if (historial && !historial.hidden) {
+                    historial.scrollIntoView({
+                        behavior: "smooth",
+                        block: "start"
+                    });
+                }
+            }
+        ),
+        crearAccesoCliente(
+            "Rastrear env\u00edo",
+            "Consulta el estado de tu pedido",
+            () => navegarPanelCliente("tracking-form")
+        )
+    );
+
+    saludoCuenta.after(accesosCliente);
+
+    async function presentarCuenta(c, uid, perfil) {
+        const usuario = comprobar(c.servicios.auth, uid);
+
+        formulario.reset();
+
+        mostrarRegistro(false);
+        mostrarVerificacion(false);
+        mostrarCredenciales(false);
+
+        correo.value = usuario.email || "";
+        correo.readOnly = true;
+
+        enviar.hidden = true;
+        recuperar.hidden = true;
+        salir.hidden = false;
+
+        $("s70-cuenta-titulo").textContent = "Mi cuenta";
+
+        const nombreCliente =
+            typeof perfil.nombre === "string"
+                ? perfil.nombre.trim()
+                : "";
+
+        saludoCuenta.textContent = nombreCliente
+            ? "Hola, " + nombreCliente
+            : "Bienvenido a STUDIO 70";
+
+        saludoCuenta.hidden = false;
+        accesosCliente.hidden = false;
+
+        actualizarBotonesCuenta(true);
+
+        mensaje("Sesi\u00f3n de cliente confirmada.");
+
+        await iniciarHistorial(c, uid);
+    }
+
+    async function abrirCuentaPersistente(tipo) {
+        if (ocupado) return;
+
+        abrir(tipo);
+
+        if (!dialogo.open) return;
+
+        await ejecutar(async () => {
+            const c = await conectar();
+
+            const usuarioActual = c.servicios.auth.currentUser;
+
+            if (usuarioActual && !usuarioActual.isAnonymous) {
+                salir.hidden = false;
+
+                const rol = await identificarCuentaOperativa(
+                    c, usuarioActual.uid
+                );
+
+                comprobar(
+                    c.servicios.auth, usuarioActual.uid
+                );
+
+                if (rol) {
+                    mostrarCuentaOperativa(rol, usuarioActual);
+                    return;
+                }
+            }
+
+            let sesion;
+
+            try {
+                sesion = await perfilSesionActual(c);
+            } catch (error) {
+                if (error.code !== "permission-denied") {
+                    throw error;
+                }
+            }
+
+            if (sesion) {
+                await presentarCuenta(
+                    c,
+                    sesion.uid,
+                    sesion.perfil
+                );
+
+                return;
+            }
+
+            actualizarBotonesCuenta(false);
+
+            const usuario = c.servicios.auth.currentUser;
+
+            if (usuario && !usuario.isAnonymous) {
+
+                salir.hidden = false;
+
+                if (!usuario.emailVerified) {
+
+                    correo.value = usuario.email || "";
+                    correo.readOnly = true;
+
+                    mostrarVerificacion(true);
+                    mostrarCredenciales(false);
+
+                    enviar.hidden = true;
+
+                    mensaje(
+                        "Verifica tu correo para continuar."
+                    );
+
+                    return;
+                }
+            }
+
+            mensaje("");
+        });
+    }
+
+    async function observarCuentaPersistente() {
+        try {
+            const c = await conectar();
+
+            if (observadorCuenta) observadorCuenta();
+
+            observadorCuenta = c.sdk.onAuthStateChanged(
+                c.servicios.auth,
+
+                async usuario => {
+                    const revision = ++revisionCuenta;
+
+                    actualizarBotonesCuenta(false);
+
+                    if (
+                        uidHistorial &&
+                        usuario?.uid !== uidHistorial
+                    ) {
+                        limpiarVistaCuenta();
+
+                        mensaje(
+                            "La sesi\u00f3n ha cambiado."
+                        );
+                    }
+
+                    if (!usuario || usuario.isAnonymous) {
+                        return;
+                    }
+
+                    try {
+                        const sesion =
+                            await perfilSesionActual(c);
+
+                        if (
+                            revision !== revisionCuenta ||
+                            c.servicios.auth.currentUser?.uid
+                                !== usuario.uid
+                        ) {
+                            return;
+                        }
+
+                        actualizarBotonesCuenta(
+                            Boolean(sesion)
+                        );
+
+                    } catch (_) {
+
+                        if (revision === revisionCuenta) {
+                            actualizarBotonesCuenta(false);
+                        }
+                    }
+                }
+            );
+
+        } catch (_) {
+            actualizarBotonesCuenta(false);
+        }
+    }
+
+    // STUDIO70_HISTORIAL_PRIVADO_WEB
+
+    let generacionHistorial = 0;
+    let cancelarPerfil = null;
+    let cancelarServicios = null;
+    let cancelarSesion = null;
+    let uidHistorial = null;
+    let perfilAutorizado = false;
+
+    const panel = document.createElement("section");
+
+    panel.hidden = true;
+    panel.id = "s70-historial";
+    panel.style.marginTop = "20px";
+    panel.style.textAlign = "left";
+
+    const tituloHistorial = document.createElement("h3");
+    tituloHistorial.textContent = "Mis env\u00edos";
+
+    const estadoHistorial = document.createElement("p");
+    estadoHistorial.setAttribute("role", "status");
+
+    const listaHistorial = document.createElement("div");
+
+    panel.append(
+        tituloHistorial,
+        estadoHistorial,
+        listaHistorial
+    );
+
+    formulario.append(panel);
+
+    function limpiarServicios() {
+        listaHistorial.replaceChildren();
+    }
+
+    function detenerHistorial() {
+        generacionHistorial++;
+
+        if (cancelarPerfil) cancelarPerfil();
+        if (cancelarServicios) cancelarServicios();
+        if (cancelarSesion) cancelarSesion();
+
+        cancelarPerfil = null;
+        cancelarServicios = null;
+        cancelarSesion = null;
+
+        uidHistorial = null;
+        perfilAutorizado = false;
+
+        limpiarServicios();
+
+        estadoHistorial.textContent = "";
+        panel.hidden = true;
+    }
+
+    function sesionHistorialValida(c, uid, generacion) {
+        const usuario = c.servicios.auth.currentUser;
+
+        return (
+            dialogo.open &&
+            generacion === generacionHistorial &&
+            uidHistorial === uid &&
+            usuario?.uid === uid &&
+            usuario.isAnonymous === false &&
+            usuario.emailVerified === true
+        );
+    }
+
+    function invalidarHistorial() {
+        mostrarCredenciales(true);
+
+        saludoCuenta.textContent = "";
+        saludoCuenta.hidden = true;
+
+        actualizarBotonesCuenta(false);
+        detenerHistorial();
+
+        mensaje(
+            "La sesi\u00f3n de cliente debe verificarse nuevamente."
+        );
+
+        enviar.hidden = false;
+        enviar.textContent = "Iniciar sesi\u00f3n";
+        correo.readOnly = false;
+        modo = "login";
+    }
+
+    function dibujarServicios(documentos) {
+        limpiarServicios();
+
+        const moneda = new Intl.NumberFormat("es-CO", {
+            style: "currency",
+            currency: "COP",
+            maximumFractionDigits: 0
+        });
+
+        const estados = {
+            pendiente: "Pendiente",
+            asignado: "Asignado",
+            recogido: "Recogido",
+            en_camino: "En camino",
+            entregado: "Entregado",
+            cancelado: "Cancelado"
+        };
+
+        const ordenados = [...documentos].sort((a, b) => {
+            const fechaA = a.data().fechaCreacion?.toMillis?.() || 0;
+            const fechaB = b.data().fechaCreacion?.toMillis?.() || 0;
+
+            return fechaB - fechaA;
+        });
+
+        if (!ordenados.length) {
+            estadoHistorial.textContent =
+                "Todav\u00eda no tienes solicitudes.";
+            return;
+        }
+
+        estadoHistorial.textContent =
+            ordenados.length + " solicitud(es)";
+
+        for (const documento of ordenados) {
+            const datos = documento.data();
+
+            const tarjeta = document.createElement("article");
+
+            tarjeta.style.cssText =
+                "border:1px solid #ddd;border-radius:12px;" +
+                "padding:14px;margin:12px 0;background:#fafafa";
+
+            const estado = String(datos.estado || "")
+                .trim().toLowerCase().replaceAll(" ", "_");
+
+            const encabezado = document.createElement("strong");
+
+            encabezado.textContent =
+                estados[estado] || "Estado no disponible";
+
+            tarjeta.append(encabezado);
+
+            const fecha = datos.fechaCreacion?.toDate?.();
+
+            if (fecha instanceof Date &&
+                Number.isFinite(fecha.getTime())) {
+
+                const linea = document.createElement("p");
+
+                linea.textContent =
+                    fecha.toLocaleString("es-CO", {
+                        timeZone: "America/Bogota"
+                    });
+
+                tarjeta.append(linea);
+            }
+
+            if (
+                typeof datos.precioTotal === "number" &&
+                Number.isFinite(datos.precioTotal)
+            ) {
+                const precio = document.createElement("p");
+
+                precio.textContent =
+                    moneda.format(datos.precioTotal) + " COP";
+
+                tarjeta.append(precio);
+            }
+
+            const codigo = document.createElement("p");
+
+            codigo.textContent =
+                "C\u00f3digo: " + documento.id;
+
+            codigo.style.overflowWrap = "anywhere";
+
+            tarjeta.append(codigo);
+
+            if (/^[A-Za-z0-9]{20}$/.test(documento.id)) {
+
+                const copiar = document.createElement("button");
+
+                copiar.type = "button";
+                copiar.className = "button border-black";
+                copiar.textContent = "Copiar c\u00f3digo";
+
+                copiar.addEventListener("click", async () => {
+                    if (
+                        !perfilAutorizado ||
+                        !contexto ||
+                        !sesionHistorialValida(
+                            contexto,
+                            datos.usuarioId,
+                            generacionHistorial
+                        )
+                    ) {
+                        invalidarHistorial();
+                        return;
+                    }
+
+                    try {
+                        await navigator.clipboard.writeText(
+                            documento.id
+                        );
+
+                        if (copiar.isConnected) {
+                            copiar.textContent = "Copiado";
+                        }
+                    } catch (_) {
+                        if (copiar.isConnected) {
+                            copiar.textContent =
+                                "Selecciona el c\u00f3digo";
+                        }
+                    }
+                });
+
+                tarjeta.append(copiar);
+            }
+
+            listaHistorial.append(tarjeta);
+        }
+    }
+
+    async function iniciarHistorial(c, uid) {
+        detenerHistorial();
+
+        const { servicios, sdk, firestore } = c;
+
+        const generacion = generacionHistorial;
+
+        uidHistorial = uid;
+        panel.hidden = false;
+
+        estadoHistorial.textContent =
+            "Verificando historial...";
+
+        const vigente = () =>
+            sesionHistorialValida(c, uid, generacion);
+
+        try {
+            const usuario = comprobar(servicios.auth, uid);
+
+            const token = await usuario.getIdTokenResult(true);
+
+            if (!vigente()) return;
+
+            if (
+                token.claims.email_verified !== true ||
+                token.signInProvider !== "password"
+            ) {
+                invalidarHistorial();
+                return;
+            }
+
+            cancelarSesion = sdk.onIdTokenChanged(
+                servicios.auth,
+                async usuarioActual => {
+                    if (generacion !== generacionHistorial) return;
+
+                    if (!usuarioActual || !vigente()) {
+                        invalidarHistorial();
+                        return;
+                    }
+
+                    try {
+                        const actual =
+                            await usuarioActual.getIdTokenResult();
+
+                        if (generacion !== generacionHistorial) return;
+
+                        if (
+                            !vigente() ||
+                            actual.claims.email_verified !== true ||
+                            actual.signInProvider !== "password"
+                        ) {
+                            invalidarHistorial();
+                        }
+                    } catch (_) {
+                        if (generacion === generacionHistorial) {
+                            invalidarHistorial();
+                        }
+                    }
+                }
+            );
+
+            cancelarPerfil = firestore.onSnapshot(
+                firestore.doc(servicios.db, "clientes", uid),
+                { includeMetadataChanges: true },
+
+                documento => {
+                    if (!vigente()) return;
+
+                    perfilAutorizado = false;
+
+                    if (
+                        documento.metadata.fromCache ||
+                        documento.metadata.hasPendingWrites
+                    ) {
+                        if (cancelarServicios) cancelarServicios();
+
+                        cancelarServicios = null;
+                        limpiarServicios();
+
+                        estadoHistorial.textContent =
+                            "Esperando confirmaci\u00f3n del servidor.";
+
+                        return;
+                    }
+
+                    const perfil = documento.data();
+
+                    if (
+                        !documento.exists() ||
+                        perfil?.uid !== uid ||
+                        perfil.activo !== true
+                    ) {
+                        invalidarHistorial();
+                        return;
+                    }
+
+                    perfilAutorizado = true;
+
+                    if (cancelarServicios) return;
+
+                    const consulta = firestore.query(
+                        firestore.collection(
+                            servicios.db,
+                            "solicitudes"
+                        ),
+                        firestore.where(
+                            "usuarioId", "==", uid
+                        )
+                    );
+
+                    cancelarServicios = firestore.onSnapshot(
+                        consulta,
+                        { includeMetadataChanges: true },
+
+                        resultado => {
+                            if (!vigente() ||
+                                !perfilAutorizado) return;
+
+                            if (
+                                resultado.metadata.fromCache ||
+                                resultado.metadata.hasPendingWrites ||
+                                resultado.docs.some(
+                                    doc => doc.metadata.hasPendingWrites
+                                )
+                            ) {
+                                limpiarServicios();
+
+                                estadoHistorial.textContent =
+                                    "Esperando conexi\u00f3n con el servidor.";
+
+                                return;
+                            }
+
+                            if (resultado.docs.some(
+                                doc => doc.data().usuarioId !== uid
+                            )) {
+                                invalidarHistorial();
+                                return;
+                            }
+
+                            dibujarServicios(resultado.docs);
+                        },
+
+                        () => {
+                            if (vigente()) invalidarHistorial();
+                        }
+                    );
+                },
+
+                () => {
+                    if (vigente()) invalidarHistorial();
+                }
+            );
+
+        } catch (_) {
+            if (generacion === generacionHistorial) {
+                invalidarHistorial();
+            }
+        }
+    }
+
+    dialogo.addEventListener("close", detenerHistorial);
+
+    window.addEventListener("pagehide", detenerHistorial);
+
+    window.addEventListener("offline", () => {
+        if (uidHistorial) invalidarHistorial();
+    });
+
+    const mensaje = texto => {
+        $("s70-cuenta-mensaje").textContent = texto;
+    };
+
+    async function conectar() {
+        if (!contexto) {
+            const servicios = await import("./firebase-servicios.js");
+
+            const sdk = await import(
+                "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js"
+            );
+
+            const firestore = await import(
+                "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js"
+            );
+
+            contexto = { servicios, sdk, firestore };
+        }
+
+        await contexto.servicios.verificarAppCheck();
+        await contexto.servicios.auth.authStateReady();
+
+        return contexto;
+    }
+
+    function comprobar(auth, uid) {
+        const usuario = auth.currentUser;
+
+        if (!usuario || usuario.uid !== uid) {
+            throw new Error("sesion-cambiada");
+        }
+
+        return usuario;
+    }
+
+    function validarConsentimientosRegistro() {
+        const terminos = $("s70-acepta-terminos");
+        const privacidad = $("s70-acepta-privacidad");
+
+        if (!terminos.checked || !privacidad.checked) {
+            mensaje(
+                "Debes aceptar los t\u00e9rminos y autorizar el tratamiento de datos."
+            );
+            return false;
+        }
+
+        return true;
+    }
+
+    function mostrarRegistro(activo) {
+        const bloqueLegal = $("s70-consentimientos-legales");
+        const terminos = $("s70-acepta-terminos");
+        const privacidad = $("s70-acepta-privacidad");
+
+        bloqueLegal.hidden = !activo;
+
+        terminos.disabled = !activo;
+        privacidad.disabled = !activo;
+
+        if (!activo) {
+            terminos.checked = false;
+            privacidad.checked = false;
+        }
+        datos.hidden = !activo;
+        nombre.required = activo;
+        telefono.required = activo;
+    }
+
+    function mostrarVerificacion(activo) {
+        verificar.hidden = !activo;
+        reenviar.hidden = !activo;
+    }
+
+    function cambioPermitido() {
+        return document.dispatchEvent(
+            new Event(
+                "studio70:comprobar-cambio-cuenta",
+                { cancelable: true }
+            )
+        );
+    }
+
+    function exigirCambioPermitido() {
+        if (!cambioPermitido()) {
+            throw new Error("pedido-en-proceso");
+        }
+    }
+
+    function abrir(tipo) {
+        if (!ocupado) {
+            mostrarCredenciales(true);
+
+            saludoCuenta.textContent = "";
+            saludoCuenta.hidden = true;
+        }
+        if (!ocupado) detenerHistorial();
+        if (!cambioPermitido()) {
+            window.alert(
+                "Termina la operaci\u00f3n de tu pedido antes de cambiar de cuenta."
+            );
+            return;
+        }
+        if (ocupado) return;
+
+        modo = tipo;
+        formulario.reset();
+        mensaje("");
+
+        mostrarRegistro(tipo === "registro");
+        mostrarVerificacion(false);
+
+        correo.readOnly = false;
+        correo.required = true;
+        clave.required = true;
+        enviar.hidden = false;
+        recuperar.hidden = tipo === "registro";
+
+        clave.type = "password";
+        $("s70-mostrar-clave").checked = false;
+        salir.hidden = true;
+
+        clave.autocomplete = tipo === "registro"
+            ? "new-password" : "current-password";
+
+        $("s70-cuenta-titulo").textContent =
+            tipo === "registro"
+                ? "Crear cuenta"
+                : "Iniciar sesi\u00f3n";
+
+        enviar.textContent = tipo === "registro"
+            ? "Crear cuenta" : "Iniciar sesi\u00f3n";
+
+        if (!dialogo.open) dialogo.showModal();
+    }
+
+    function validarDatos() {
+        const n = nombre.value.trim();
+        const t = telefono.value.trim();
+
+        if (
+            n.length < 3 ||
+            n.length > 100 ||
+            /[\x00-\x1F\x7F]/.test(n) ||
+            !/^3[0-9]{9}$/.test(t)
+        ) {
+            throw new Error("datos-invalidos");
+        }
+
+        return { nombre: n, telefono: t };
+    }
+
+    /* STUDIO70_SEPARACION_ROLES_WEB */
+
+    async function identificarCuentaOperativa(c, uid) {
+        const { servicios, firestore } = c;
+
+        comprobar(servicios.auth, uid);
+
+        if (uid === "0kNQGzNnWnSGykVKbHrvgGTA1KR2") {
+            return "administrador";
+        }
+
+        const documento = await firestore.getDocFromServer(
+            firestore.doc(servicios.db, "mensajeros", uid)
+        );
+
+        comprobar(servicios.auth, uid);
+
+        if (
+            documento.metadata.fromCache ||
+            documento.metadata.hasPendingWrites
+        ) {
+            throw new Error("rol-no-verificado");
+        }
+
+        return documento.exists()
+            ? "mensajero"
+            : null;
+    }
+
+    function mostrarCuentaOperativa(rol, usuario) {
+        limpiarVistaCuenta();
+
+        mostrarRegistro(false);
+        mostrarVerificacion(false);
+        mostrarCredenciales(false);
+
+        correo.value = usuario.email || "";
+        correo.readOnly = true;
+
+        enviar.hidden = true;
+        recuperar.hidden = true;
+        salir.hidden = false;
+
+        modo = "operativo";
+
+        $("s70-cuenta-titulo").textContent =
+            "Cuenta operativa";
+
+        mensaje(
+            rol === "administrador"
+                ? "Esta cuenta pertenece a administraci\u00f3n. Utiliza el acceso administrativo."
+                : "Esta cuenta pertenece a un mensajero. Ingresa desde la aplicaci\u00f3n STUDIO 70."
+        );
+    }
+
+    async function consultarPerfil(c, uid) {
+        const { servicios, firestore } = c;
+
+        const referencia = firestore.doc(
+            servicios.db, "clientes", uid
+        );
+
+        const documento =
+            await firestore.getDocFromServer(referencia);
+
+        comprobar(servicios.auth, uid);
+
+        if (
+            documento.metadata.fromCache ||
+            documento.metadata.hasPendingWrites
+        ) {
+            throw new Error("perfil-no-disponible");
+        }
+
+        if (!documento.exists()) return null;
+
+        const perfil = documento.data();
+
+        if (perfil.uid !== uid || perfil.activo !== true) {
+            throw new Error("perfil-no-disponible");
+        }
+
+        return perfil;
+    }
+
+    // STUDIO70_REGISTRO_AUTORIZADO
+    async function finalizar(c, uid) {
+        const { servicios, sdk } = c;
+        const auth = servicios.auth;
+
+        exigirCambioPermitido();
+
+        let usuario = comprobar(auth, uid);
+
+        await sdk.reload(usuario);
+        usuario = comprobar(auth, uid);
+
+        const rol = await identificarCuentaOperativa(c, uid);
+
+        usuario = comprobar(auth, uid);
+
+        if (rol) {
+            mostrarCuentaOperativa(rol, usuario);
+            return;
+        }
+
+        if (usuario.isAnonymous || !usuario.email) {
+            throw new Error("perfil-no-disponible");
+        }
+
+        if (!usuario.emailVerified) {
+            correo.value = usuario.email;
+            correo.readOnly = true;
+
+            mostrarVerificacion(true);
+            salir.hidden = false;
+            enviar.hidden = true;
+
+            mensaje(
+                "Verifica tu correo y pulsa Ya verifiqu\u00e9 mi correo."
+            );
+
+            return;
+        }
+
+        const token = await usuario.getIdTokenResult(true);
+
+        comprobar(auth, uid);
+
+        if (
+            token.claims.email_verified !== true ||
+            token.signInProvider !== "password"
+        ) {
+            throw new Error("perfil-no-disponible");
+        }
+
+        let perfil = null;
+
+        try {
+            perfil = await consultarPerfil(c, uid);
+        } catch (error) {
+            if (error.code !== "permission-denied") {
+                throw error;
+            }
+        }
+
+        comprobar(auth, uid);
+
+        if (!perfil) {
+            mostrarRegistro(true);
+
+            correo.value = usuario.email;
+            correo.readOnly = true;
+
+            modo = "completar";
+
+            // STUDIO70_FINALIZACION_REGISTRO_CORREGIDA
+            // Habilitar el campo sin borrar la contrasena
+            // introducida para completar el registro.
+
+            clave.hidden = false;
+            clave.disabled = false;
+            clave.required = true;
+            clave.type = "password";
+
+            controlMostrar.checked = false;
+
+            if (etiquetaClave) {
+                etiquetaClave.hidden = false;
+            }
+
+            if (etiquetaMostrar) {
+                etiquetaMostrar.hidden = false;
+                etiquetaMostrar.style.display = "flex";
+            }
+            enviar.hidden = false;
+            enviar.textContent = "Completar registro";
+
+            mostrarVerificacion(false);
+
+            recuperar.hidden = true;
+            salir.hidden = false;
+
+            if (
+                !nombre.value.trim() ||
+                !telefono.value.trim() ||
+                !clave.value
+            ) {
+                mensaje(
+                    "Si eres cliente nuevo, completa tus datos " +
+                    "y confirma tu contrase\u00f1a."
+                );
+                return;
+            }
+
+            const registro = validarDatos();
+
+            exigirCambioPermitido();
+
+            await sdk.reauthenticateWithCredential(
+                comprobar(auth, uid),
+                sdk.EmailAuthProvider.credential(
+                    usuario.email,
+                    clave.value
+                )
+            );
+
+            usuario = comprobar(auth, uid);
+
+            const renovado =
+                await usuario.getIdTokenResult(true);
+
+            comprobar(auth, uid);
+
+            if (
+                renovado.claims.email_verified !== true ||
+                renovado.signInProvider !== "password"
+            ) {
+                throw new Error("perfil-no-disponible");
+            }
+
+            if (!validarConsentimientosRegistro()) {
+                mostrarRegistro(true);
+                mostrarVerificacion(false);
+                enviar.hidden = false;
+                modo = "completar";
+                return;
+            }
+
+            const respuesta = await servicios.llamarServicio(
+                "registrarCliente",
+                {
+                    ...registro,
+                    consentimientoLegal: {
+                        terminosAceptados: true,
+                        privacidadAceptada: true,
+                        versionTerminos: "1.0",
+                        versionPrivacidad: "1.0"
+                    }
+                }
+            );
+
+            comprobar(auth, uid);
+
+            if (respuesta?.exitoso !== true) {
+                throw new Error("registro-incompleto");
+            }
+            // STUDIO70_META_REGISTRO_CONFIRMADO
+            if (respuesta.creado === true) {
+                window.studio70MetaSeguro?.(
+                    "CompleteRegistration"
+                );
+            }
+
+
+            perfil = await consultarPerfil(c, uid);
+        }
+
+        comprobar(auth, uid);
+
+        if (!perfil ||
+            perfil.uid !== uid ||
+            perfil.activo !== true) {
+            throw new Error("perfil-no-disponible");
+        }
+
+        await presentarCuenta(c, uid, perfil);
+    }
+
+    function errorSeguro(error) {
+        const codigo = error?.code || error?.message;
+
+        const mensajes = {
+            "pedido-en-proceso":
+                "Termina la operaci\u00f3n de tu pedido antes de cambiar de cuenta.",
+            "auth/invalid-credential":
+                "Correo o contrase\u00f1a incorrectos.",
+            "auth/email-already-in-use":
+                "El correo ya est\u00e1 registrado. Usa Iniciar sesi\u00f3n.",
+            "auth/credential-already-in-use":
+                "El correo pertenece a otra cuenta.",
+            "auth/weak-password":
+                "Elige una contrase\u00f1a m\u00e1s segura.",
+            "auth/too-many-requests":
+                "Demasiados intentos. Intenta m\u00e1s tarde.",
+            "datos-invalidos":
+                "Revisa el nombre y el celular colombiano.",
+            "rol-no-verificado":
+                "No fue posible verificar el tipo de cuenta. Intenta nuevamente.",
+            "permission-denied":
+                "No fue posible autorizar esta cuenta.",
+            "unavailable":
+                "No hay conexi\u00f3n con el servidor. Intenta nuevamente.",
+            "perfil-no-disponible":
+                "No fue posible validar el perfil de cliente."
+        };
+
+        return mensajes[codigo] ||
+            "No fue posible completar la operaci\u00f3n. Intenta nuevamente.";
+    }
+
+    async function ejecutar(operacion) {
+        if (ocupado) return;
+
+        ocupado = true;
+
+        const botones = [...formulario.querySelectorAll("button")];
+
+        botones.forEach(boton => boton.disabled = true);
+
+        mensaje("Procesando...");
+
+        try {
+            await operacion();
+        } catch (error) {
+            mensaje(errorSeguro(error));
+        } finally {
+            clave.value = "";
+            ocupado = false;
+            botones.forEach(boton => boton.disabled = false);
+        }
+    }
+
+    $("s70-mostrar-clave").addEventListener(
+        "change",
+        evento => {
+            clave.type = evento.target.checked
+                ? "text"
+                : "password";
+        }
+    );
+
+    $("s70-login").addEventListener(
+        "click",
+        () => abrirCuentaPersistente("login")
+    );
+    $("s70-registro").addEventListener(
+        "click",
+        () => abrirCuentaPersistente("registro")
+    );
+
+    cerrar.addEventListener("click", () => {
+        if (!ocupado) {
+            formulario.reset();
+            dialogo.close();
+        }
+    });
+
+    dialogo.addEventListener("cancel", evento => {
+        if (ocupado) evento.preventDefault();
+    });
+
+    dialogo.addEventListener("close", () => {
+        clave.value = "";
+    });
+
+    formulario.addEventListener("submit", evento => {
+        evento.preventDefault();
+
+        ejecutar(async () => {
+            const c = await conectar();
+            const { servicios, sdk } = c;
+            const auth = servicios.auth;
+
+            exigirCambioPermitido();
+
+            const email = correo.value.trim();
+            const password = clave.value;
+
+            if (modo === "operativo") {
+                mensaje(
+                    "Utiliza el acceso correspondiente a tu cuenta."
+                );
+                return;
+            }
+
+            if (modo === "completar") {
+                if (!auth.currentUser ||
+                    auth.currentUser.isAnonymous) {
+                    throw new Error("sesion-cambiada");
+                }
+
+                validarDatos();
+                await finalizar(c, auth.currentUser.uid);
+                return;
+            }
+
+            if (auth.currentUser &&
+                !auth.currentUser.isAnonymous) {
+
+                if (auth.currentUser.email !== email) {
+                    salir.hidden = false;
+                    mensaje("Cierra la sesi\u00f3n actual primero.");
+                    return;
+                }
+
+                await sdk.reauthenticateWithCredential(
+                    auth.currentUser,
+                    sdk.EmailAuthProvider.credential(email, password)
+                );
+
+                await finalizar(c, auth.currentUser.uid);
+                return;
+            }
+
+            if (modo === "registro") {
+                if (!validarConsentimientosRegistro()) return;
+
+                validarDatos();
+
+                if (password.length < 8) {
+                    mensaje("Usa al menos 8 caracteres.");
+                    return;
+                }
+
+                let resultado;
+
+                if (auth.currentUser?.isAnonymous) {
+                    const uidAnterior = auth.currentUser.uid;
+
+                    exigirCambioPermitido();
+
+                    resultado = await sdk.linkWithCredential(
+                        auth.currentUser,
+                        sdk.EmailAuthProvider.credential(
+                            email, password
+                        )
+                    );
+
+                    if (resultado.user.uid !== uidAnterior) {
+                        throw new Error("sesion-cambiada");
+                    }
+                } else {
+                    resultado =
+                        await sdk.createUserWithEmailAndPassword(
+                            auth, email, password
+                        );
+                }
+
+                const uid = resultado.user.uid;
+
+                comprobar(auth, uid);
+
+                correo.readOnly = true;
+                salir.hidden = false;
+                mostrarVerificacion(true);
+                enviar.hidden = true;
+
+                await sdk.sendEmailVerification(
+                    comprobar(auth, uid)
+                );
+
+                ultimoEnvio = Date.now();
+
+                mensaje(
+                    "Revisa tu correo para verificar la cuenta."
+                );
+
+                return;
+            }
+
+            if (auth.currentUser?.isAnonymous) {
+                const confirmado = window.confirm(
+                    "Al ingresar a una cuenta existente, " +
+                    "los pedidos de esta sesi\u00f3n an\u00f3nima " +
+                    "no se transfieren autom\u00e1ticamente. " +
+                    "Guarda sus c\u00f3digos de rastreo. " +
+                    "\u00bfDeseas continuar?"
+                );
+
+                if (!confirmado) {
+                    mensaje("Cambio de cuenta cancelado.");
+                    return;
+                }
+            }
+
+            const resultado =
+                await sdk.signInWithEmailAndPassword(
+                    auth, email, password
+                );
+
+            salir.hidden = false;
+
+            await finalizar(c, resultado.user.uid);
+        });
+    });
+
+    verificar.addEventListener("click", () => {
+        ejecutar(async () => {
+            const c = await conectar();
+            const usuario = c.servicios.auth.currentUser;
+
+            if (!usuario || usuario.isAnonymous) {
+                throw new Error("sesion-cambiada");
+            }
+
+            await finalizar(c, usuario.uid);
+        });
+    });
+
+    reenviar.addEventListener("click", () => {
+        ejecutar(async () => {
+            if (Date.now() - ultimoEnvio < 60000) {
+                mensaje("Espera un minuto antes de reenviar.");
+                return;
+            }
+
+            const c = await conectar();
+            const usuario = c.servicios.auth.currentUser;
+
+            if (!usuario || usuario.isAnonymous) {
+                throw new Error("sesion-cambiada");
+            }
+
+            await c.sdk.sendEmailVerification(usuario);
+            ultimoEnvio = Date.now();
+
+            mensaje("Correo de verificaci\u00f3n enviado.");
+        });
+    });
+
+    recuperar.addEventListener("click", () => {
+        ejecutar(async () => {
+            if (!correo.value.trim() || !correo.checkValidity()) {
+                mensaje("Ingresa un correo v\u00e1lido.");
+                return;
+            }
+
+            const c = await conectar();
+
+            try {
+                await c.sdk.sendPasswordResetEmail(
+                    c.servicios.auth, correo.value.trim()
+                );
+            } catch (error) {
+                if (error.code !== "auth/user-not-found") throw error;
+            }
+
+            mensaje(
+                "Si existe una cuenta, recibir\u00e1s instrucciones por correo."
+            );
+        });
+    });
+
+    salir.addEventListener("click", () => {
+        ejecutar(async () => {
+            const c = await conectar();
+
+            if (c.servicios.auth.currentUser?.isAnonymous) {
+                throw new Error("sesion-cambiada");
+            }
+
+            exigirCambioPermitido();
+
+            detenerHistorial();
+
+            await c.sdk.signOut(c.servicios.auth);
+
+            actualizarBotonesCuenta(false);
+            limpiarVistaCuenta();
+
+            formulario.reset();
+            dialogo.close();
+
+            window.location.reload();
+        });
+    });
+
+    observarCuentaPersistente();
+})();
+
+// STUDIO70_META_PIXEL_V1
+
+(() => {
+
+    "use strict";
+
+    const PIXEL_ID = "1698342731931297";
+    const CLAVE = "studio70_publicidad_v1";
+
+    const banner = document.getElementById(
+        "s70-cookies-banner"
+    );
+
+    const aceptar = document.getElementById(
+        "s70-cookies-aceptar"
+    );
+
+    const rechazar = document.getElementById(
+        "s70-cookies-rechazar"
+    );
+
+    const configurar = document.getElementById(
+        "s70-cookies-configurar"
+    );
+
+    if (!banner || !aceptar || !rechazar || !configurar) {
+        return;
+    }
+
+    let decision = null;
+    let inicializado = false;
+    let paginaRegistrada = false;
+
+    const eventos = Object.freeze({
+        PageView: "track",
+        IniciarCotizacion: "trackCustom",
+        CotizacionCompletada: "trackCustom",
+        InitiateCheckout: "track",
+        Lead: "track",
+        ConsultarRastreo: "trackCustom",
+        DescargarApp: "trackCustom",
+        CompleteRegistration: "track"
+    });
+
+    function leerPreferencia() {
+
+        try {
+
+            const valor = localStorage.getItem(CLAVE);
+
+            return valor === "aceptado" ||
+                   valor === "rechazado"
+                ? valor
+                : null;
+
+        } catch {
+
+            return null;
+
+        }
+    }
+
+    function guardarPreferencia(valor) {
+
+        decision = valor;
+
+        try {
+            localStorage.setItem(CLAVE, valor);
+        } catch {
+            // La decision se conserva durante esta pagina.
+        }
+    }
+
+    // STUDIO70_URL_PUBLICITARIA_V1
+    function paginaSegura() {
+
+        if (
+            location.protocol !== "https:" ||
+            ![
+                "studio70envios.lat",
+                "studio-70-d91e3.web.app"
+            ].includes(location.hostname) ||
+            !["/", "/index.html"].includes(location.pathname) ||
+            // STUDIO70_NAVEGACION_META_V1
+            ![
+                "",
+                "#inicio",
+                "#cotizar",
+                "#clientes",
+                "#mensajeros",
+                "#rastrear",
+                "#descarga-android"
+            ].includes(location.hash)
+        ) {
+            return false;
+        }
+
+        const parametros = new URLSearchParams(
+            location.search
+        );
+
+        const permitidos = new Set([
+            "fbclid",
+            "utm_source",
+            "utm_medium",
+            "utm_campaign",
+            "utm_content",
+            "utm_term",
+            "utm_id"
+        ]);
+
+        const vistos = new Set();
+
+        for (const [nombre, valor] of parametros) {
+
+            if (
+                !permitidos.has(nombre) ||
+                vistos.has(nombre)
+            ) {
+                return false;
+            }
+
+            vistos.add(nombre);
+
+            if (nombre === "fbclid") {
+
+                if (!/^[A-Za-z0-9_-]{1,500}$/.test(valor)) {
+                    return false;
+                }
+
+            } else {
+
+                if (!/^[A-Za-z0-9_-]{1,100}$/.test(valor)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    function eliminarCookiesPublicitarias() {
+
+        for (const nombre of ["_fbp", "_fbc"]) {
+
+            document.cookie =
+                nombre +
+                "=; Max-Age=0; Path=/; SameSite=Lax; Secure";
+
+            document.cookie =
+                nombre +
+                "=; Max-Age=0; Path=/; Domain=" +
+                location.hostname +
+                "; SameSite=Lax; Secure";
+        }
+    }
+
+    function activarPixel() {
+
+        if (decision !== "aceptado" || !paginaSegura()) {
+            return;
+        }
+
+        if (inicializado) {
+
+            if (typeof window.fbq === "function") {
+                window.fbq("consent", "grant");
+            }
+
+            return;
+        }
+
+        if (window.fbq || window._fbq) {
+            return;
+        }
+
+        const fbq = function() {
+
+            if (fbq.callMethod) {
+
+                fbq.callMethod.apply(fbq, arguments);
+
+            } else {
+
+                fbq.queue.push(arguments);
+
+            }
+        };
+
+        window.fbq = fbq;
+        window._fbq = fbq;
+
+        fbq.push = fbq;
+        fbq.loaded = true;
+        fbq.version = "2.0";
+        fbq.queue = [];
+
+        fbq("consent", "grant");
+
+        fbq("set", "autoConfig", false, PIXEL_ID);
+
+        fbq("init", PIXEL_ID);
+
+        inicializado = true;
+
+        const script = document.createElement("script");
+
+        script.async = true;
+
+        script.src =
+            "https://connect.facebook.net/en_US/fbevents.js";
+
+        script.referrerPolicy = "no-referrer";
+
+        script.onerror = () => {
+            console.warn("STUDIO 70: Pixel no disponible.");
+        };
+
+        document.head.appendChild(script);
+
+        if (!paginaRegistrada) {
+
+            paginaRegistrada = true;
+
+            fbq("track", "PageView");
+        }
+    }
+
+    function registrarEvento(nombre, valor) {
+
+        try {
+
+            if (
+                decision !== "aceptado" ||
+                !paginaSegura() ||
+                !inicializado ||
+                !Object.hasOwn(eventos, nombre) ||
+                nombre === "PageView" ||
+                typeof window.fbq !== "function"
+            ) {
+                return false;
+            }
+
+            const parametros = {};
+
+            if (
+                ["Lead", "InitiateCheckout",
+                 "CotizacionCompletada"].includes(nombre) &&
+                Number.isSafeInteger(valor) &&
+                valor > 0
+            ) {
+
+                parametros.value = valor;
+                parametros.currency = "COP";
+            }
+
+            window.fbq(
+                eventos[nombre],
+                nombre,
+                parametros
+            );
+
+            return true;
+
+        } catch {
+
+            return false;
+
+        }
+    }
+
+    window.studio70EventoMeta = registrarEvento;
+
+    aceptar.addEventListener("click", () => {
+
+        guardarPreferencia("aceptado");
+
+        banner.hidden = true;
+
+        activarPixel();
+    });
+
+    rechazar.addEventListener("click", () => {
+
+        guardarPreferencia("rechazado");
+
+        banner.hidden = true;
+
+        if (
+            inicializado &&
+            typeof window.fbq === "function"
+        ) {
+
+            window.fbq("consent", "revoke");
+
+            eliminarCookiesPublicitarias();
+
+            location.reload();
+
+        } else {
+
+            eliminarCookiesPublicitarias();
+
+        }
+    });
+
+    configurar.addEventListener("click", () => {
+
+        banner.hidden = false;
+
+    });
+
+    window.addEventListener("storage", evento => {
+
+        if (evento.key !== CLAVE) {
+            return;
+        }
+
+        const anterior = decision;
+
+        decision = leerPreferencia();
+
+        if (decision !== "aceptado" && inicializado) {
+
+            window.fbq("consent", "revoke");
+
+            eliminarCookiesPublicitarias();
+
+            location.reload();
+
+            return;
+        }
+
+        if (decision === "aceptado" &&
+            anterior !== "aceptado") {
+
+            activarPixel();
+        }
+
+        banner.hidden = decision !== null;
+    });
+
+    decision = leerPreferencia();
+
+    configurar.hidden = false;
+
+    banner.hidden = decision !== null;
+
+    if (decision === "aceptado") {
+
+        activarPixel();
+
+    }
+
+})();
+
+// FIN STUDIO70_META_PIXEL_V1
+
+// STUDIO70_EVENTOS_META_V1
+
+(() => {
+
+    "use strict";
+
+    window.studio70MetaSeguro = function(nombre, valor) {
+
+        try {
+
+            if (
+                typeof window.studio70EventoMeta !== "function"
+            ) {
+                return false;
+            }
+
+            return window.studio70EventoMeta(nombre, valor);
+
+        } catch {
+
+            return false;
+
+        }
+    };
+
+    const rastreo = document.getElementById(
+        "tracking-form"
+    );
+
+    if (rastreo) {
+
+        rastreo.addEventListener("submit", () => {
+
+            window.studio70MetaSeguro(
+                "ConsultarRastreo"
+            );
+
+        });
+    }
+
+    const descargas = document.querySelectorAll(
+        'a[href="descargas/studio70-1.0.5.apk"]'
+    );
+
+    for (const enlace of descargas) {
+
+        enlace.addEventListener("click", () => {
+
+            window.studio70MetaSeguro(
+                "DescargarApp"
+            );
+
+        });
+    }
+
+})();
+
+// FIN STUDIO70_EVENTOS_META_V1

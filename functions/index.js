@@ -542,6 +542,103 @@ exports.registrarAspiranteMensajero = onCallProtegidaStudio70(
     },
 );
 
+// STUDIO70_CONSENTIMIENTO_APP_CHECK_V1
+
+/**
+ * Identifica la aplicacion mediante App Check.
+ * @param {Object} request Solicitud callable.
+ * @return {Object} Politica aplicable.
+ */
+function politicaConsentimientoStudio70(request) {
+  const appId = request.app && request.app.appId;
+
+  const webId =
+    "1:892111395423:web:ac78c7586c8c24868499ea";
+
+  const androidId =
+    "1:892111395423:android:be04eff76816304e8499ea";
+
+  const iosId =
+    "1:892111395423:ios:76e9f31929b58ca78499ea";
+
+  if (appId === webId) {
+    return {origen: "web", obligatorio: true};
+  }
+
+  if (appId === androidId) {
+    return {origen: "android", obligatorio: false};
+  }
+
+  if (appId === iosId) {
+    return {origen: "ios", obligatorio: true};
+  }
+
+  // El envoltorio operativo verifica tambien el entorno.
+  // No se permite esta excepcion en produccion.
+  if (!appId && esEmuladorAppCheckStudio70()) {
+    return {origen: "emulador", obligatorio: false};
+  }
+
+  throw new HttpsError(
+      "permission-denied",
+      "Aplicacion no autorizada.",
+  );
+}
+
+// STUDIO70_EVIDENCIA_LEGAL_V1
+
+/**
+ * Valida la aceptacion legal declarada por el usuario.
+ * @param {*} valor Consentimiento recibido.
+ * @param {Object} request Solicitud de Firebase.
+ * @return {?Object} Consentimiento validado.
+ */
+function validarConsentimientoLegalStudio70(valor, request) {
+  const politica = politicaConsentimientoStudio70(request);
+  // Compatibilidad temporal con clientes anteriores.
+  if (valor === undefined) {
+    if (politica.obligatorio) {
+      throw new HttpsError(
+          "invalid-argument",
+          "Debes aceptar los documentos legales.",
+      );
+    }
+
+    return null;
+  }
+
+  const campos = [
+    "terminosAceptados",
+    "privacidadAceptada",
+    "versionTerminos",
+    "versionPrivacidad",
+  ];
+
+  if (
+    !valor ||
+    typeof valor !== "object" ||
+    Array.isArray(valor) ||
+    Object.keys(valor).length !== campos.length ||
+    Object.keys(valor).some((clave) => !campos.includes(clave)) ||
+    valor.terminosAceptados !== true ||
+    valor.privacidadAceptada !== true ||
+    valor.versionTerminos !== "1.0" ||
+    valor.versionPrivacidad !== "1.0"
+  ) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Consentimiento legal invalido.",
+    );
+  }
+
+  return {
+    terminosAceptados: true,
+    privacidadAceptada: true,
+    versionTerminos: "1.0",
+    versionPrivacidad: "1.0",
+  };
+}
+
 exports.registrarCliente = onCallProtegidaStudio70(
     async (request) => {
       if (!request.auth) {
@@ -578,7 +675,8 @@ exports.registrarCliente = onCallProtegidaStudio70(
         typeof datos !== "object" ||
         Array.isArray(datos) ||
         Object.keys(datos).some(
-            (clave) => !["nombre", "telefono"].includes(clave),
+            (clave) =>
+              !["nombre", "telefono", "consentimientoLegal"].includes(clave),
         )
       ) {
         throw new HttpsError(
@@ -586,6 +684,10 @@ exports.registrarCliente = onCallProtegidaStudio70(
             "Datos de registro invalidos.",
         );
       }
+
+      const consentimientoLegal =
+          validarConsentimientoLegalStudio70(
+              datos.consentimientoLegal, request);
 
       const nombre = typeof datos.nombre === "string" ?
         datos.nombre.trim() : "";
@@ -665,6 +767,20 @@ exports.registrarCliente = onCallProtegidaStudio70(
             exitoso: true,
             creado: false,
           };
+        }
+
+        if (consentimientoLegal) {
+          const evidenciaRef = db.collection(
+              "consentimientos_legales",
+          ).doc("registro_" + uid + "_v1");
+
+          transaction.create(evidenciaRef, {
+            ...consentimientoLegal,
+            origen: politicaConsentimientoStudio70(request).origen,
+            usuarioId: uid,
+            tipo: "registro_cliente",
+            fechaAceptacion: FieldValue.serverTimestamp(),
+          });
         }
 
         transaction.create(clienteRef, {
@@ -918,6 +1034,10 @@ exports.confirmarServicio = onCallProtegidaStudio70(
       const datos = request.data || {};
       const uid = request.auth.uid;
 
+      const consentimientoLegal =
+          validarConsentimientoLegalStudio70(
+              datos.consentimientoLegal, request);
+
       const cotizacionId = datos.cotizacionId;
 
       if (typeof cotizacionId !== "string" ||
@@ -1026,6 +1146,21 @@ exports.confirmarServicio = onCallProtegidaStudio70(
               }
 
               // CREAR SOLICITUD PRIVADA
+              if (consentimientoLegal) {
+                const evidenciaRef = db.collection(
+                    "consentimientos_legales",
+                ).doc("pedido_" + solicitudRef.id + "_v1");
+
+                transaction.create(evidenciaRef, {
+                  ...consentimientoLegal,
+                  origen: politicaConsentimientoStudio70(request).origen,
+                  usuarioId: uid,
+                  solicitudId: solicitudRef.id,
+                  tipo: "confirmacion_pedido",
+                  fechaAceptacion: FieldValue.serverTimestamp(),
+                });
+              }
+
               transaction.create(solicitudRef, {
                 usuarioId: uid,
                 cotizacionId: cotizacionId,
