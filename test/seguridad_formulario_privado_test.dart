@@ -84,7 +84,7 @@ void main() {
           apiKey: 'clave-simulada',
           appId: 'app-formulario-simulado',
           messagingSenderId: '123456',
-          projectId: 'demo-studio70-restauracion',
+          projectId: 'demo-studio70-mejoras',
         ),
       );
     });

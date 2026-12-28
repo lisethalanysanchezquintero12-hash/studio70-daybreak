@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Mi billetera | Studio 70</title>
+  <link rel="stylesheet" href="./billetera.css">
+</head>
+<body>
+  <header class="encabezado">
+    <div class="marca">STUDIO 70</div>
+    <a href="./index.html?panel=cliente">Volver a mi cuenta</a>
+  </header>
+
+  <main class="contenedor">
+    <div class="local">ENTORNO LOCAL DE PRUEBAS</div>
+
+    <h1>Mi billetera</h1>
+    <p class="subtitulo">
+      Consulta tu saldo y administra tus recargas.
+    </p>
+
+    <div id="mensaje" role="status"
+         aria-live="polite">Verificando sesion...</div>
+
+    <section id="acceso" hidden>
+      <h2>Ingresa a tu cuenta</h2>
+      <p>
+        Necesitas una cuenta de cliente activa
+        con correo verificado.
+      </p>
+      <a class="boton" href="./index.html">
+        Iniciar sesion
+      </a>
+    </section>
+
+    <section id="contenido" hidden>
+
+      <article class="tarjeta-saldo">
+        <span>Saldo disponible registrado</span>
+        <strong id="saldoDisponible">$0</strong>
+
+        <div class="saldos">
+          <div>
+            <span>Saldo promocional</span>
+            <b id="saldoPromocional">$0</b>
+          </div>
+          <div>
+            <span>Saldo recargado</span>
+            <b id="saldoRecargas">$0</b>
+          </div>
+        </div>
+
+        <div class="reservado">
+          Saldo reservado:
+          <b id="saldoReservado">$0</b>
+        </div>
+      </article>
+
+      <article class="tarjeta">
+        <h2>Bono de bienvenida</h2>
+        <div class="bono">$10.000</div>
+        <p id="estadoBono">
+          Beneficio sujeto a disponibilidad y
+          elegibilidad del primer servicio.
+        </p>
+        <p class="nota">
+          El saldo promocional no es retirable
+          ni transferible.
+        </p>
+        <button id="activarBilletera" type="button">
+          Activar mi billetera
+        </button>
+      </article>
+
+      <article class="tarjeta">
+        <h2>Recargar saldo</h2>
+
+        <div class="montos">
+          <button type="button" data-monto="10000">
+            $10.000
+          </button>
+          <button type="button" data-monto="20000">
+            $20.000
+          </button>
+          <button type="button" data-monto="30000">
+            $30.000
+          </button>
+        </div>
+
+        <p class="nota">
+          Las solicitudes requieren verificacion
+          administrativa. No se acredita saldo
+          automaticamente.
+        </p>
+
+        <p class="nota">
+          No realices transferencias en este
+          entorno de pruebas.
+        </p>
+      </article>
+
+      <article class="tarjeta">
+        <div class="fila">
+          <h2>Mis recargas</h2>
+          <button id="actualizar" type="button"
+                  class="secundario">
+            Actualizar
+          </button>
+        </div>
+
+        <div id="recargas"></div>
+
+        <button id="masRecargas" type="button"
+                class="secundario" hidden>
+          Ver mas
+        </button>
+      </article>
+
+      <a class="boton" href="./index.html">
+        Solicitar mensajero
+      </a>
+
+    </section>
+  </main>
+
+  <footer>Studio 70 - Medellin y Valle de Aburra</footer>
+
+  <script type="module" src="./billetera.js"></script>
+</body>
+</html>

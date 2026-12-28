@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Administracion | Studio 70</title>
+<link rel="stylesheet" href="./admin.css">
+<script type="module" src="./admin.js"></script>
+</head>
+<body>
+<header>
+    <div class="marca">
+        <img src="./assets/studio70_logo.png" alt="Studio 70">
+        <div>
+            <strong>STUDIO 70</strong>
+            <small>Administracion</small>
+        </div>
+    </div>
+    <button id="salir" hidden>Cerrar sesion</button>
+</header>
+
+<main>
+<section id="acceso" class="login">
+    <h1>Acceso administrativo</h1>
+    <p>Ingresa con tu cuenta autorizada.</p>
+    <form id="login">
+        <label for="correo">Correo electronico</label>
+        <input id="correo" type="email" autocomplete="username" required>
+        <label for="clave">Contrasena</label>
+        <input id="clave" type="password" autocomplete="current-password" required>
+        <button type="submit" id="entrar">Iniciar sesion</button>
+    </form>
+</section>
+
+<p id="mensaje" role="status" aria-live="polite"></p>
+
+<section id="panel" hidden>
+    <h1>Panel administrativo</h1>
+    <p id="identidad"></p>
+    <div class="resumen">
+        <article><small>Pedidos visibles</small><strong id="total">0</strong></article>
+        <article><small>Pendientes</small><strong id="pendientes">0</strong></article>
+        <article><small>En proceso</small><strong id="proceso">0</strong></article>
+        <article><small>Entregados</small><strong id="entregados">0</strong></article>
+    </div>
+    <nav>
+        <button id="ver-pedidos">Solicitudes</button>
+        <button id="ver-mensajeros">Mensajeros</button>
+        <button id="ver-recargas">Recargas mensajeros</button>
+<button id="ver-recargas-clientes">Recargas clientes</button>
+<button id="ver-bonos-clientes">Bonos clientes</button>
+        <button id="ver-retiros">Retiros</button><button id="ver-finanzas">Finanzas</button>
+        <button id="ver-clientes">Clientes</button>
+<button id="ver-inscripciones">Inscripciones</button>
+    </nav>
+    <section id="pedidos">
+        <div class="herramientas">
+            <h2>Solicitudes de servicio</h2>
+            <input id="buscar" placeholder="Buscar pedido o cliente">
+            <select id="filtro" aria-label="Estado del pedido">
+                <option value="">Todos los estados</option>
+                <option value="pendiente">Pendiente</option>
+                <option value="asignado">Asignado</option>
+                <option value="recogido">Recogido</option>
+                <option value="en_camino">En camino</option>
+                <option value="entregado">Entregado</option>
+                <option value="cancelado">Cancelado</option>
+            </select>
+        </div>
+        <p>Ultimos 100 pedidos registrados.</p>
+        <div id="lista-pedidos"></div>
+    </section>
+    <section id="mensajeros" hidden>
+        <h2>Mensajeros registrados</h2>
+        <p>Primeros 100 perfiles.</p>
+        <div id="lista-mensajeros"></div>
+    </section>
+<section id="recargas" hidden>
+    <div class="herramientas">
+        <h2>Recargas de mensajeros</h2>
+        <button id="actualizar-recargas">Actualizar</button>
+    </div>
+
+    <p>Hasta 50 solicitudes pendientes por consulta.</p>
+
+    <div class="aviso-financiero">
+        Verifica el ingreso del dinero antes de aprobar una recarga.
+    </div>
+
+    <p id="estado-recargas" role="status"></p>
+    <div id="lista-recargas"></div>
+</section>
+
+<section id="recargas-clientes" hidden>
+    <div class="herramientas">
+        <h2>Recargas de clientes</h2>
+        <button id="rc-actualizar" type="button">
+            Actualizar
+        </button>
+    </div>
+
+    <div class="aviso-financiero">
+        Verifica el ingreso real del dinero antes de
+        aprobar una recarga. No reutilices referencias
+        bancarias.
+    </div>
+
+    <p id="rc-estado" role="status" aria-live="polite"></p>
+
+    <div id="rc-lista"></div>
+
+    <div class="paginacion-clientes">
+        <button id="rc-anterior" disabled>Anterior</button>
+        <span id="rc-pagina">Pagina 1</span>
+        <button id="rc-siguiente" disabled>Siguiente</button>
+    </div>
+</section>
+
+<section id="bonos-clientes" hidden>
+    <div class="herramientas">
+        <h2>Bono de bienvenida</h2>
+        <button id="bc-actualizar">Actualizar</button>
+    </div>
+
+    <div class="aviso-financiero">
+        Bono fijo de $10.000 COP por cliente elegible.
+        Desactivar la promocion no elimina los bonos asignados.
+        Configuracion exclusivamente local.
+    </div>
+
+    <div class="resumen">
+        <article>
+            <small>Presupuesto total</small>
+            <strong id="bc-total">$0</strong>
+        </article>
+        <article>
+            <small>Presupuesto asignado</small>
+            <strong id="bc-asignado">$0</strong>
+        </article>
+        <article>
+            <small>Presupuesto disponible</small>
+            <strong id="bc-disponible">$0</strong>
+        </article>
+        <article>
+            <small>Bonos asignados</small>
+            <strong id="bc-cantidad">0</strong>
+        </article>
+    </div>
+
+    <article class="ficha">
+        <h3>Configuracion de la promocion</h3>
+
+        <label>
+            Presupuesto total COP
+            <input id="bc-presupuesto"
+                type="number" min="0"
+                max="1000000000" step="1" disabled>
+        </label>
+
+        <label>
+            <input id="bc-activo" type="checkbox" disabled>
+            Permitir nuevos bonos
+        </label>
+
+        <button id="bc-guardar" disabled>
+            Guardar configuracion
+        </button>
+    </article>
+
+    <p id="bc-estado" role="status" aria-live="polite"></p>
+
+    <h3>Bonos asignados</h3>
+
+    <div id="bc-lista"></div>
+
+    <button id="bc-mas" disabled>
+        Cargar mas bonos
+    </button>
+</section>
+
+<section id="inscripciones" hidden>
+    <div class="herramientas">
+        <h2>Inscripciones de mensajeros</h2>
+        <button id="actualizar-inscripciones">Actualizar</button>
+    </div>
+
+    <p>Solicitudes de ingreso a Studio 70.</p>
+    <p id="estado-inscripciones" role="status"></p>
+    <div id="lista-inscripciones"></div>
+</section>
+<section id="clientes" hidden>
+    <div class="herramientas">
+        <h2>Clientes registrados</h2>
+        <button id="actualizar-clientes">Actualizar</button>
+    </div>
+
+    <p>Consulta privada. Hasta 50 clientes por pagina.</p>
+
+    <p id="estado-clientes" role="status"></p>
+
+    <div id="lista-clientes"></div>
+
+    <div class="paginacion-clientes">
+        <button id="clientes-anterior" disabled>Anterior</button>
+        <span id="clientes-pagina">Pagina 1</span>
+        <button id="clientes-siguiente" disabled>Siguiente</button>
+    </div>
+</section>
+<section id="retiros" hidden>
+    <div class="herramientas">
+        <h2>Retiros de mensajeros</h2>
+        <button id="rg-actualizar" type="button">
+            Actualizar
+        </button>
+    </div>
+
+    <div class="aviso-financiero">
+        ENTORNO DEMO. No realizar transferencias reales.
+        Retiro minimo: $60.000 COP.
+        Una transferencia iniciada requiere conciliacion.
+        Nunca transfieras dos veces el mismo retiro.
+    </div>
+
+    <label for="rg-filtro">Estado de esta pagina</label>
+
+    <select id="rg-filtro">
+        <option value="">Todos</option>
+        <option value="pendiente">Pendientes</option>
+        <option value="procesando">En conciliacion</option>
+        <option value="pagado">Pagados</option>
+        <option value="rechazado">Rechazados</option>
+    </select>
+
+    <p id="rg-estado" role="status" aria-live="polite"></p>
+
+    <div id="rg-lista"></div>
+
+    <div class="paginacion-clientes">
+        <button id="rg-anterior" disabled>Anterior</button>
+        <span id="rg-pagina">Pagina 1</span>
+        <button id="rg-siguiente" disabled>Siguiente</button>
+    </div>
+</section>
+
+<section id="finanzas" hidden>
+    <h2>Resumen financiero de pedidos</h2>
+
+    <p>Calculado sobre los pedidos visibles en el panel.
+    No representa el saldo bancario ni una liquidacion contable.</p>
+
+    <div class="resumen">
+        <article>
+            <small>Servicios entregados</small>
+            <strong id="fin-entregados">0</strong>
+        </article>
+        <article>
+            <small>Valor de servicios</small>
+            <strong id="fin-ventas">$0</strong>
+        </article>
+        <article>
+            <small>Comisiones registradas</small>
+            <strong id="fin-comisiones">$0</strong>
+        </article>
+        <article>
+            <small>Ganancias registradas</small>
+            <strong id="fin-ganancias">$0</strong>
+        </article>
+    </div>
+
+    <p id="fin-observacion"></p>
+</section>
+</section>
+</main>
+</body>
+</html>

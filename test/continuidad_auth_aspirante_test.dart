@@ -210,7 +210,7 @@ void main() {
       expect(
         () => EntornoAuthAspirante.verificar(
           usarEmuladores: true,
-          proyecto: 'demo-studio70-restauracion',
+          proyecto: 'demo-studio70-mejoras',
           conexionesLocalesConfirmadas: true,
         ),
         returnsNormally,
@@ -232,7 +232,7 @@ void main() {
       expect(
         () => EntornoAuthAspirante.verificar(
           usarEmuladores: false,
-          proyecto: 'demo-studio70-restauracion',
+          proyecto: 'demo-studio70-mejoras',
           conexionesLocalesConfirmadas: true,
         ),
         throwsStateError,
@@ -243,7 +243,7 @@ void main() {
       expect(
         () => EntornoAuthAspirante.verificar(
           usarEmuladores: true,
-          proyecto: 'demo-studio70-restauracion',
+          proyecto: 'demo-studio70-mejoras',
           conexionesLocalesConfirmadas: false,
         ),
         throwsStateError,

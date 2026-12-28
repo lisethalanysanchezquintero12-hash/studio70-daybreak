@@ -1,34 +1,59 @@
-const {GoogleAuth} = require("google-auth-library");
+"use strict";
 
-const PROYECTO_GOOGLE = "studio-70-d91e3";
-
-const auth = new GoogleAuth({
-  projectId: PROYECTO_GOOGLE,
-  scopes: ["https://www.googleapis.com/auth/cloud-platform"],
-});
+const {HttpsError} = require("firebase-functions/v2/https");
 
 /**
- * Obtiene las cabeceras OAuth para Google Maps Platform.
- * @return {Promise<Object>} Cabeceras de autenticacion.
+ * @return {void} Comprueba el entorno DEMO de Google.
  */
-async function obtenerCabecerasGoogle() {
-  try {
-    const cliente = await auth.getClient();
-    cliente.quotaProjectId = PROYECTO_GOOGLE;
+function validarEntornoGoogleDemo() {
+  const proyecto = process.env.GCLOUD_PROJECT ||
+    process.env.GOOGLE_CLOUD_PROJECT;
 
-    const resultado = await cliente.getAccessToken();
-
-    if (!resultado.token) {
-      throw new Error("Token OAuth no disponible");
-    }
-
-    return {
-      "Authorization": "Bearer " + resultado.token,
-      "X-Goog-User-Project": PROYECTO_GOOGLE,
-    };
-  } catch {
-    throw new Error("Autenticacion Google no disponible");
+  if (
+    proyecto !== "demo-studio70-mejoras" ||
+    process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:15001"
+  ) {
+    throw new HttpsError(
+        "failed-precondition",
+        "Google externo solo esta habilitado en DEMO autorizado.",
+    );
   }
 }
 
-module.exports = {obtenerCabecerasGoogle};
+/**
+ * @param {string} nombre Nombre de la variable de clave.
+ * @return {Object} Cabecera autenticada para Google.
+ */
+function obtenerClave(nombre) {
+  validarEntornoGoogleDemo();
+
+  const clave = process.env[nombre];
+
+  if (typeof clave !== "string" || !clave.trim()) {
+    throw new HttpsError(
+        "failed-precondition",
+        "Credencial Google no configurada.",
+    );
+  }
+
+  return {"X-Goog-Api-Key": clave.trim()};
+}
+
+/**
+ * @return {Promise<Object>} Cabeceras para Google Places.
+ */
+async function obtenerCabecerasPlaces() {
+  return obtenerClave("STUDIO70_GOOGLE_PLACES_API_KEY");
+}
+
+/**
+ * @return {Promise<Object>} Cabeceras para Google Routes.
+ */
+async function obtenerCabecerasRoutes() {
+  return obtenerClave("STUDIO70_GOOGLE_ROUTES_API_KEY");
+}
+
+module.exports = {
+  obtenerCabecerasPlaces,
+  obtenerCabecerasRoutes,
+};

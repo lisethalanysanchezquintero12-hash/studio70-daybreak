@@ -4,7 +4,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'chat_servicio.dart';
 import 'firebase_conexiones.dart';
+import 'evidencias_servicio_widget.dart';
+import 'billetera_cliente.dart';
 import 'servicio_auth_cliente.dart';
 import 'solicitar_mensajero.dart';
 import 'rastrear_envio.dart';
@@ -452,7 +455,24 @@ class _PanelClienteState extends State<PanelCliente> {
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
+                if (ChatServicioFirebase.disponible &&
+                    _uid != null &&
+                    FirebaseConexiones.auth.currentUser?.uid == _uid &&
+                    datos['usuarioId'] == _uid &&
+                    datos['mensajeroId'] is String &&
+                    (datos['mensajeroId'] as String).isNotEmpty)
+                  AccesoChatServicio(
+                    key: ValueKey('chat:cliente:${documento.id}'),
+                    servicioId: documento.id,
+                    rol: 'cliente',
+                    estadoServicio: estado,
+                  ),
                 _progresoServicio(estado),
+                EvidenciasServicioWidget(
+                  key: ValueKey('evidencias:$_uid:${documento.id}'),
+                  servicioId: documento.id,
+                  versionEvidencias: datos['versionEvidencias'],
+                ),
               ],
             ),
           ),
@@ -597,6 +617,22 @@ class _PanelClienteState extends State<PanelCliente> {
                   const Text(
                     'Gestiona y consulta tus servicios.',
                     textAlign: TextAlign.center,
+                  ),
+                  // STUDIO70_BILLETERA_CLIENTE_ANDROID_V1
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    height: 52,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.black,
+                        foregroundColor: Colors.amber,
+                      ),
+                      onPressed: _navegando
+                          ? null
+                          : () => _abrirPantalla(const BilleteraCliente()),
+                      icon: const Icon(Icons.account_balance_wallet_outlined),
+                      label: const Text('Mi billetera'),
+                    ),
                   ),
                   const SizedBox(height: 24),
                   SizedBox(

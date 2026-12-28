@@ -37,8 +37,8 @@ const FirebaseOptions opcionesEmuladores = FirebaseOptions(
   apiKey: 'AIzaSy000000000000000000000000000000000',
   appId: '1:1234567890:web:studio70demo',
   messagingSenderId: '1234567890',
-  projectId: 'demo-studio70-restauracion',
-  authDomain: 'demo-studio70-restauracion.firebaseapp.com',
+  projectId: 'demo-studio70-mejoras',
+  authDomain: 'demo-studio70-mejoras.firebaseapp.com',
 );
 
 void main() async {
@@ -78,7 +78,7 @@ void main() async {
       appOperativa = await Firebase.initializeApp(options: opcionesEmuladores);
     }
 
-    if (appOperativa.options.projectId != 'demo-studio70-restauracion') {
+    if (appOperativa.options.projectId != 'demo-studio70-mejoras') {
       throw StateError('Proyecto operativo incorrecto.');
     }
 
@@ -86,20 +86,20 @@ void main() async {
 
     if (kIsWeb || esAndroid) {
       await FirebaseConexiones.configurarStoragePruebas();
-      debugPrint('STUDIO 70: Storage local conectado al puerto 9198');
+      debugPrint('STUDIO 70: Storage local conectado al puerto 15003');
     }
 
     await FirebaseConexiones.configurarAuthLocal();
 
     FirebaseConexiones.firestore.useFirestoreEmulator(
       '127.0.0.1',
-      8281,
+      15001,
       automaticHostMapping: false,
     );
 
     FirebaseConexiones.funciones.useFunctionsEmulator(
       '127.0.0.1',
-      5201,
+      15002,
       automaticHostMapping: false,
     );
 

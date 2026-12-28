@@ -119,7 +119,7 @@ class EntornoAuthAspirante {
     required bool conexionesLocalesConfirmadas,
   }) {
     if (!usarEmuladores ||
-        proyecto != 'demo-studio70-restauracion' ||
+        proyecto != 'demo-studio70-mejoras' ||
         !conexionesLocalesConfirmadas) {
       throw StateError('Entorno de autenticacion no autorizado.');
     }

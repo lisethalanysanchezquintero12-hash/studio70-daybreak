@@ -713,6 +713,7 @@ document.getElementById("close-dialog")
         if (confirmando || intentoPendiente) return;
 
         propietarioCotizacion = null;
+        reiniciarMetodoPago();
 
         document.getElementById("order-details").hidden = true;
         document.getElementById("continue-order").disabled = true;
@@ -1064,7 +1065,292 @@ document.getElementById("close-dialog")
     const privacidadPedido =
         document.getElementById("order-acepta-privacidad");
 
+
+    // STUDIO70_SELECTOR_PAGO_WEB_V1
+
+    let secuenciaPago = 0;
+    let contextoPago = null;
+    let pagoBloqueado = false;
+
+    const panelPago = document.createElement("fieldset");
+
+    panelPago.id = "s70-metodo-pago";
+    panelPago.style.cssText =
+        "margin:16px 0;padding:16px;border:1px solid #555;" +
+        "border-radius:12px;background:#1c1c1c;color:#fff;";
+
+    const tituloPago = document.createElement("legend");
+
+    tituloPago.textContent = "Metodo de pago";
+    tituloPago.style.cssText =
+        "font-weight:bold;color:#ffd400;padding:0 8px;";
+
+    function crearOpcionPago(valor, titulo) {
+        const etiqueta = document.createElement("label");
+
+        etiqueta.style.cssText =
+            "display:flex;align-items:center;gap:10px;" +
+            "padding:12px;margin:8px 0;border:1px solid #555;" +
+            "border-radius:8px;cursor:pointer;";
+
+        const entrada = document.createElement("input");
+
+        entrada.type = "radio";
+        entrada.name = "s70-metodo-pago";
+        entrada.value = valor;
+        entrada.style.cssText =
+            "width:18px;height:18px;accent-color:#ffd400;";
+
+        const texto = document.createElement("span");
+        texto.textContent = titulo;
+
+        etiqueta.append(entrada, texto);
+        panelPago.append(etiqueta);
+
+        return entrada;
+    }
+
+    panelPago.append(tituloPago);
+
+    const pagoEfectivo = crearOpcionPago(
+        "efectivo",
+        "Efectivo - paga al mensajero"
+    );
+
+    const pagoBilletera = crearOpcionPago(
+        "billetera",
+        "Mi billetera Studio 70"
+    );
+
+    pagoEfectivo.checked = true;
+    pagoBilletera.disabled = true;
+
+    const informacionPago = document.createElement("p");
+
+    informacionPago.style.cssText =
+        "font-size:13px;line-height:1.5;color:#ddd;margin:10px 0;";
+
+    informacionPago.setAttribute("aria-live", "polite");
+
+    informacionPago.textContent =
+        "El efectivo esta disponible para tu envio.";
+
+    const enlaceBilletera = document.createElement("a");
+
+    enlaceBilletera.href = "./billetera.html";
+    enlaceBilletera.target = "_blank";
+    enlaceBilletera.rel = "noopener noreferrer";
+    enlaceBilletera.textContent = "Consultar mi billetera";
+    enlaceBilletera.style.cssText =
+        "color:#ffd400;font-size:13px;";
+    enlaceBilletera.hidden = true;
+
+    panelPago.append(informacionPago, enlaceBilletera);
+
+    confirmar.before(panelPago);
+
+    function monedaPago(valor) {
+        return new Intl.NumberFormat("es-CO", {
+            style: "currency",
+            currency: "COP",
+            maximumFractionDigits: 0
+        }).format(valor);
+    }
+
+    function contextoPagoVigente(contexto) {
+        return (
+            contexto &&
+            contextoPago === contexto &&
+            contexto.secuencia === secuenciaPago &&
+            cotizacion &&
+            cotizacion.cotizacionId === contexto.cotizacionId &&
+            propietarioCotizacion === contexto.uid &&
+            contexto.servicios.auth.currentUser?.uid === contexto.uid &&
+            cotizacion.fechaVencimiento > Date.now()
+        );
+    }
+
+    function bloquearMetodoPago(bloquear) {
+        pagoBloqueado = bloquear;
+
+        pagoEfectivo.disabled = bloquear;
+
+        pagoBilletera.disabled =
+            bloquear ||
+            !contextoPagoVigente(contextoPago) ||
+            contextoPago?.habilitado !== true;
+    }
+
+    function reiniciarMetodoPago() {
+        secuenciaPago++;
+        contextoPago = null;
+
+        pagoEfectivo.checked = true;
+        pagoBilletera.checked = false;
+        pagoBilletera.disabled = true;
+        enlaceBilletera.hidden = true;
+
+        informacionPago.textContent =
+            "El efectivo esta disponible para tu envio.";
+    }
+
+    async function consultarMetodoPago() {
+        if (intentoPendiente || confirmando || confirmado) {
+            return;
+        }
+
+        reiniciarMetodoPago();
+
+        if (
+            !cotizacion ||
+            location.origin !== "http://127.0.0.1:15004"
+        ) {
+            return;
+        }
+
+        const secuencia = secuenciaPago;
+        const cotizacionId = cotizacion.cotizacionId;
+        const uidPago = propietarioCotizacion;
+        const precio = cotizacion.precioTotal;
+
+        informacionPago.textContent =
+            "Consultando disponibilidad de tu billetera...";
+
+        try {
+            const servicios = await obtenerConexion();
+
+            await servicios.auth.authStateReady();
+
+            const usuario = servicios.auth.currentUser;
+
+            if (
+                secuencia !== secuenciaPago ||
+                !cotizacion ||
+                cotizacion.cotizacionId !== cotizacionId ||
+                propietarioCotizacion !== uidPago ||
+                intentoPendiente ||
+                confirmando ||
+                confirmado
+            ) {
+                return;
+            }
+
+            if (
+                !usuario ||
+                usuario.uid !== uidPago ||
+                usuario.isAnonymous
+            ) {
+                informacionPago.textContent =
+                    "Inicia sesion con tu cuenta de cliente " +
+                    "para utilizar la billetera.";
+                return;
+            }
+
+            await usuario.reload();
+            await usuario.getIdToken(true);
+
+            if (
+                secuencia !== secuenciaPago ||
+                servicios.auth.currentUser?.uid !== uidPago ||
+                intentoPendiente ||
+                confirmando ||
+                confirmado
+            ) {
+                return;
+            }
+
+            if (!usuario.emailVerified) {
+                informacionPago.textContent =
+                    "Verifica tu correo para pagar con billetera.";
+                return;
+            }
+
+            const respuesta = await servicios.llamarServicio(
+                "consultarBilleteraCliente",
+                {}
+            );
+
+            if (
+                secuencia !== secuenciaPago ||
+                !cotizacion ||
+                cotizacion.cotizacionId !== cotizacionId ||
+                propietarioCotizacion !== uidPago ||
+                servicios.auth.currentUser?.uid !== uidPago ||
+                intentoPendiente ||
+                confirmando ||
+                confirmado
+            ) {
+                return;
+            }
+
+            const b = respuesta.billetera;
+
+            if (
+                respuesta.exitoso !== true ||
+                !b ||
+                !Number.isSafeInteger(b.saldoDisponible) ||
+                !Number.isSafeInteger(b.saldoPromocional) ||
+                !Number.isSafeInteger(b.saldoRecargas) ||
+                b.saldoDisponible < 0 ||
+                b.saldoPromocional < 0 ||
+                b.saldoRecargas < 0 ||
+                b.saldoDisponible !==
+                    b.saldoPromocional + b.saldoRecargas
+            ) {
+                throw new Error("Saldo no disponible.");
+            }
+
+            contextoPago = {
+                secuencia,
+                cotizacionId,
+                uid: uidPago,
+                servicios,
+                habilitado:
+                    respuesta.existe === true &&
+                    b.saldoDisponible >= precio
+            };
+
+            enlaceBilletera.hidden = false;
+
+            informacionPago.textContent =
+                "Saldo disponible: " +
+                monedaPago(b.saldoDisponible) +
+                ". Recargado: " +
+                monedaPago(b.saldoRecargas) +
+                ". Promocional: " +
+                monedaPago(b.saldoPromocional) +
+                ". El servidor verificara el bono aplicable " +
+                "y la disponibilidad del pago al confirmar.";
+
+            if (!contextoPago.habilitado) {
+                informacionPago.textContent +=
+                    " Activa o recarga tu billetera para continuar.";
+            }
+
+            bloquearMetodoPago(pagoBloqueado);
+
+        } catch (error) {
+            if (
+                secuencia === secuenciaPago &&
+                !intentoPendiente &&
+                !confirmando &&
+                !confirmado
+            ) {
+                contextoPago = null;
+                pagoBilletera.disabled = true;
+                pagoEfectivo.checked = true;
+
+                informacionPago.textContent =
+                    "Billetera no disponible. " +
+                    "Puedes continuar pagando en efectivo.";
+            }
+        }
+    }
+
+    // FIN STUDIO70_SELECTOR_PAGO_WEB_V1
+
     function bloquearEdicion(bloquear) {
+        bloquearMetodoPago(bloquear);
         campos.origin.input.disabled = bloquear;
         campos.destination.input.disabled = bloquear;
         nombre.disabled = bloquear;
@@ -1099,6 +1385,10 @@ document.getElementById("close-dialog")
         detalles.hidden = false;
         estadoPedido.textContent = "";
         nombre.focus();
+
+        if (!intentoPendiente) {
+            void consultarMetodoPago();
+        }
     });
 
     confirmar.addEventListener("click", async () => {
@@ -1153,6 +1443,21 @@ document.getElementById("close-dialog")
                 versionTerminos: "1.0",
                 versionPrivacidad: "1.0"
             });
+
+            if (pagoBilletera.checked) {
+                if (
+                    !contextoPagoVigente(contextoPago) ||
+                    contextoPago.habilitado !== true
+                ) {
+                    estadoPedido.textContent =
+                        "Consulta nuevamente la disponibilidad de tu billetera.";
+                    return;
+                }
+
+                datos.metodoPago = "billetera";
+            } else {
+                datos.metodoPago = "efectivo";
+            }
 
             intentoPendiente = {
                 datos: Object.freeze(datos),
@@ -1581,6 +1886,20 @@ document.getElementById("close-dialog")
             () => navegarPanelCliente("tracking-form")
         )
     );
+
+    /* STUDIO70_BILLETERA_PANEL_DIRECTO_V1 */
+
+    const accesoBilleteraCliente = crearAccesoCliente(
+        "Mi billetera",
+        "Consulta tu saldo, bono y recargas",
+        () => {
+            window.location.assign("./billetera.html");
+        }
+    );
+
+    accesoBilleteraCliente.id = "s70-acceso-billetera";
+
+    accesosCliente.append(accesoBilleteraCliente);
 
     saludoCuenta.after(accesosCliente);
 
@@ -2643,6 +2962,72 @@ document.getElementById("close-dialog")
         () => abrirCuentaPersistente("registro")
     );
 
+
+    /* STUDIO70_RETORNO_PANEL_CLIENTE_V1 */
+
+    async function restaurarPanelDesdeBilletera() {
+        const url = new URL(window.location.href);
+
+        if (url.searchParams.get("panel") !== "cliente") {
+            return;
+        }
+
+        url.searchParams.delete("panel");
+
+        window.history.replaceState(
+            window.history.state,
+            "",
+            url.pathname + url.search + url.hash
+        );
+
+        try {
+            const c = await conectar();
+            const auth = c.servicios.auth;
+
+            if (typeof auth.authStateReady === "function") {
+                await auth.authStateReady();
+            } else {
+                await new Promise((resolve, reject) => {
+                    const cancelar = c.sdk.onAuthStateChanged(
+                        auth,
+                        () => {
+                            cancelar();
+                            resolve();
+                        },
+                        error => {
+                            cancelar();
+                            reject(error);
+                        }
+                    );
+                });
+            }
+
+            await abrirCuentaPersistente("login");
+
+        } catch (error) {
+            console.warn(
+                "No fue posible restaurar el panel automaticamente.",
+                error.code || "error"
+            );
+
+            if (!dialogo.open) {
+                await abrirCuentaPersistente("login");
+            }
+        }
+    }
+
+    if (document.readyState === "complete") {
+        restaurarPanelDesdeBilletera();
+    } else {
+        window.addEventListener(
+            "load",
+            restaurarPanelDesdeBilletera,
+            {once: true}
+        );
+    }
+
+    /* FIN STUDIO70_RETORNO_PANEL_CLIENTE_V1 */
+
     cerrar.addEventListener("click", () => {
         if (!ocupado) {
             formulario.reset();
@@ -2875,7 +3260,7 @@ document.getElementById("close-dialog")
 
 // STUDIO70_META_PIXEL_V1
 
-(() => {
+(() => { /* STUDIO70_META_BLOQUEADO_LOCAL */ return;
 
     "use strict";
 

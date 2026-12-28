@@ -3,7 +3,9 @@ import 'billetera_mensajero.dart';
 import 'documentacion_mensajero.dart';
 import 'mis_datos_privados.dart';
 import 'notificaciones_fcm.dart';
+import 'chat_servicio.dart';
 import 'firebase_conexiones.dart';
+import 'captura_evidencia_servicio.dart';
 import 'dispositivo_mensajero.dart';
 
 import 'dart:async';
@@ -244,9 +246,26 @@ class _PanelMensajeroState extends State<PanelMensajero> {
     );
   }
 
+  Future<void> _recuperarFotografiaAlIniciar() async {
+    try {
+      await _capturaEvidencias.recuperarAlIniciar();
+    } catch (_) {
+      if (!mounted) return;
+
+      mostrarMensaje(
+        'Hay una captura pendiente. Revisa la evidencia antes de continuar.',
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await _recuperarFotografiaAlIniciar();
+    });
 
     _uidPanelFcm = FirebaseConexiones.auth.currentUser?.uid;
 
@@ -871,6 +890,7 @@ class _PanelMensajeroState extends State<PanelMensajero> {
       final respuesta = await funcion.call({
         'servicioId': servicioId,
         'versionMultiservicio': 1,
+        if (_pagosEntornoLocal) 'versionPagos': 1,
       });
 
       final datos = respuesta.data;
@@ -899,10 +919,94 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
   // ACTUALIZAR ESTADO DESDE EL SERVIDOR
 
+  final CapturaEvidenciaServicio _capturaEvidencias =
+      CapturaEvidenciaServicio();
+
+  Future<void> _completarEntregaCombo(
+    String servicioId,
+    Map<String, dynamic> datos,
+  ) async {
+    if (_procesando || _actualizandoEstado) return;
+    final ordenRaw = datos['entregaActual'];
+    if (ordenRaw is! int || ordenRaw < 1 || ordenRaw > 10 ||
+        datos['versionCombo'] != 1 || datos['versionEvidencias'] != 1) {
+      mostrarMensaje('Datos de la parada no compatibles.', error: true);
+      return;
+    }
+    final orden = ordenRaw;
+    final receptorController = TextEditingController();
+    final receptor = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Confirmar entrega $orden'),
+        content: TextField(
+          controller: receptorController,
+          autofocus: true,
+          maxLength: 100,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(
+            labelText: 'Nombre de quien recibe',
+            hintText: (datos['nombreReceptorAutorizado'] ?? '').toString(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, receptorController.text.trim()),
+            child: const Text('Continuar'),
+          ),
+        ],
+      ),
+    );
+    receptorController.dispose();
+    if (!mounted || receptor == null || receptor.trim().isEmpty) return;
+    setState(() => _actualizandoEstado = true);
+    try {
+      final confirmada = await _capturaEvidencias.asegurarEvidencia(
+        servicioId: servicioId,
+        tipo: 'entrega_$orden',
+      );
+      if (!mounted) return;
+      if (!confirmada) {
+        mostrarMensaje('Captura cancelada. La entrega no avanzó.', error: true);
+        return;
+      }
+      final respuesta = await FirebaseConexiones.funciones
+          .httpsCallable('completarEntregaCombo')
+          .call({
+            'servicioId': servicioId,
+            'ordenEntrega': orden,
+            'nombreReceptorReal': receptor.trim(),
+          });
+      final resultado = respuesta.data;
+      if (resultado is! Map || resultado['exitoso'] != true ||
+          resultado['orden'] != orden) {
+        throw const FormatException('Respuesta de entrega inválida.');
+      }
+      if (mounted) {
+        if (resultado['final'] == true || resultado['estado'] == 'entregado') {
+          mostrarMensaje('¡Combo completado! Todas las entregas fueron confirmadas.');
+        } else {
+          mostrarMensaje('Entrega $orden confirmada. Siguiente parada: ${resultado['entregaActual']}.');
+        }
+      }
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) mostrarMensaje(e.message ?? 'No fue posible confirmar la entrega.', error: true);
+    } catch (_) {
+      if (mounted) mostrarMensaje('No fue posible verificar la entrega. Revisa el estado.', error: true);
+    } finally {
+      if (mounted) setState(() => _actualizandoEstado = false);
+    }
+  }
+
   Future<void> actualizarEstadoServicio(
     String servicioId,
     String nuevoEstado,
     String titulo,
+    dynamic versionEvidencias,
   ) async {
     if (_procesando) return;
 
@@ -939,6 +1043,31 @@ class _PanelMensajeroState extends State<PanelMensajero> {
       );
 
       if (confirmar != true || !mounted) return;
+
+      if (versionEvidencias != null && versionEvidencias != 1) {
+        mostrarMensaje('Version fotografica no compatible.', error: true);
+        return;
+      }
+
+      if (versionEvidencias == 1 &&
+          (nuevoEstado == 'recogido' || nuevoEstado == 'entregado')) {
+        final tipo = nuevoEstado == 'recogido' ? 'recogida' : 'entrega';
+
+        final confirmada = await _capturaEvidencias.asegurarEvidencia(
+          servicioId: servicioId,
+          tipo: tipo,
+        );
+
+        if (!mounted) return;
+
+        if (!confirmada) {
+          mostrarMensaje(
+            'Captura cancelada. El estado no cambio.',
+            error: true,
+          );
+          return;
+        }
+      }
 
       final funcion = FirebaseConexiones.funciones.httpsCallable(
         'actualizarEstadoServicio',
@@ -1003,7 +1132,12 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
   // BOTONES PARA CAMBIAR ESTADO
 
-  Widget controlesEstado(String servicioId, dynamic estado) {
+  Widget controlesEstado(
+    String servicioId,
+    dynamic estado,
+    dynamic versionEvidencias,
+    Map<String, dynamic> datos,
+  ) {
     final String siguiente;
     final String titulo;
     final IconData icono;
@@ -1040,9 +1174,17 @@ class _PanelMensajeroState extends State<PanelMensajero> {
         padding: const EdgeInsets.all(18),
       ),
 
-      onPressed: _procesando
+      onPressed: _procesando || _actualizandoEstado
           ? null
-          : () => actualizarEstadoServicio(servicioId, siguiente, titulo),
+          : () {
+              if (datos['modalidad'] == 'combo' && siguiente == 'entregado') {
+                _completarEntregaCombo(servicioId, datos);
+              } else {
+                actualizarEstadoServicio(
+                  servicioId, siguiente, titulo, versionEvidencias,
+                );
+              }
+            },
 
       icon: _actualizandoEstado
           ? const SizedBox(
@@ -1055,6 +1197,96 @@ class _PanelMensajeroState extends State<PanelMensajero> {
       label: Text(
         _actualizandoEstado ? 'Procesando...' : titulo.toUpperCase(),
         textAlign: TextAlign.center,
+      ),
+    );
+  }
+
+  // STUDIO70_PREPAGADOS_ANDROID_V1
+
+  static const bool _pagosEntornoLocal = bool.fromEnvironment(
+    'USE_EMULATORS',
+    defaultValue: false,
+  );
+
+  bool _metodoPagoReconocido(Map<String, dynamic> datos) {
+    final metodo = datos['metodoPago'];
+
+    return metodo == null || metodo == 'efectivo' || metodo == 'billetera';
+  }
+
+  Widget _avisoMetodoPago(Map<String, dynamic> datos) {
+    final metodo = datos['metodoPago'];
+
+    final prepagado = metodo == 'billetera';
+    final reconocido = _metodoPagoReconocido(datos);
+
+    final Color fondo;
+    final Color color;
+    final IconData icono;
+    final String titulo;
+    final String descripcion;
+
+    if (!reconocido) {
+      fondo = const Color(0xFFFFF3E0);
+      color = const Color(0xFF9A3412);
+      icono = Icons.warning_amber;
+      titulo = 'METODO DE PAGO NO VERIFICADO';
+      descripcion = 'No cobres al cliente hasta verificar el pago.';
+    } else if (prepagado) {
+      fondo = const Color(0xFFE8F5E9);
+      color = const Color(0xFF166534);
+      icono = Icons.account_balance_wallet;
+      titulo = 'PAGADO CON BILLETERA';
+      descripcion =
+          'NO COBRAR AL CLIENTE. '
+          'Tu ganancia se acredita al completar la entrega.';
+    } else {
+      fondo = const Color(0xFFFFF8E1);
+      color = const Color(0xFF854D0E);
+      icono = Icons.payments_outlined;
+      titulo = 'PAGO EN EFECTIVO';
+      descripcion = 'El valor del servicio se cobra en efectivo.';
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: fondo,
+        border: Border.all(color: color),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Icon(icono, color: color, size: 30),
+          const SizedBox(height: 8),
+          Text(
+            titulo,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.bold,
+              fontSize: 17,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            descripcion,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: color),
+          ),
+          if (reconocido && !prepagado && datos['precioTotal'] is num)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Valor del servicio: '
+                '${formatoPrecio(datos['precioTotal'])}',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: color, fontWeight: FontWeight.bold),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -1112,6 +1344,8 @@ class _PanelMensajeroState extends State<PanelMensajero> {
             ),
 
             const SizedBox(height: 20),
+
+            _avisoMetodoPago(datos),
 
             const Text(
               'Tu ganancia por este servicio',
@@ -1276,7 +1510,13 @@ class _PanelMensajeroState extends State<PanelMensajero> {
                 padding: const EdgeInsets.all(18),
               ),
 
-              onPressed: _procesando ? null : () => aceptarServicio(servicioId),
+              onPressed:
+                  _procesando ||
+                      !_metodoPagoReconocido(datos) ||
+                      (datos['metodoPago'] == 'billetera' &&
+                          !_pagosEntornoLocal)
+                  ? null
+                  : () => aceptarServicio(servicioId),
 
               icon: procesando
                   ? const SizedBox(
@@ -1442,6 +1682,8 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
                 const SizedBox(height: 10),
 
+                _avisoMetodoPago(datos),
+
                 const Text('Tu ganancia', textAlign: TextAlign.center),
 
                 Text(
@@ -1537,7 +1779,22 @@ class _PanelMensajeroState extends State<PanelMensajero> {
 
                 const SizedBox(height: 15),
 
-                controlesEstado(servicioId, datos['estado']),
+                if (ChatServicioFirebase.disponible &&
+                    datos['mensajeroId'] ==
+                        FirebaseConexiones.auth.currentUser?.uid &&
+                    datos['estado'] is String)
+                  AccesoChatServicio(
+                    key: ValueKey('chat:mensajero:$servicioId'),
+                    servicioId: servicioId,
+                    rol: 'mensajero',
+                    estadoServicio: datos['estado'] as String,
+                  ),
+                controlesEstado(
+                  servicioId,
+                  datos['estado'],
+                  datos['versionEvidencias'],
+                  Map<String, dynamic>.from(datos),
+                ),
               ],
             ),
           ),

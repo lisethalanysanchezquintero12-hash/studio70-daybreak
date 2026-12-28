@@ -1,0 +1,309 @@
+:root {
+  color-scheme: dark;
+  --fondo: #101010;
+  --panel: #1c1c1c;
+  --amarillo: #ffd400;
+  --texto: #f5f5f5;
+  --suave: #bcbcbc;
+  --borde: #363636;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--texto);
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.5;
+}
+
+.encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 20px max(20px, calc((100% - 760px) / 2));
+  border-bottom: 1px solid var(--borde);
+}
+
+.marca {
+  color: var(--amarillo);
+  font-size: 24px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+a {
+  color: var(--amarillo);
+}
+
+.contenedor {
+  max-width: 760px;
+  margin: auto;
+  padding: 24px 16px;
+}
+
+.local {
+  color: var(--amarillo);
+  font-size: 11px;
+  letter-spacing: 1.4px;
+  font-weight: bold;
+}
+
+h1 {
+  margin: 12px 0 0;
+  font-size: 32px;
+}
+
+h2 {
+  margin: 0 0 14px;
+  font-size: 19px;
+}
+
+.subtitulo,
+.nota,
+footer {
+  color: var(--suave);
+}
+
+#mensaje {
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+#mensaje.error {
+  color: #ffabab;
+}
+
+.tarjeta,
+.tarjeta-saldo {
+  border-radius: 18px;
+  padding: 22px;
+  margin-bottom: 16px;
+}
+
+.tarjeta {
+  background: var(--panel);
+  border: 1px solid var(--borde);
+}
+
+.tarjeta-saldo {
+  background: var(--amarillo);
+  color: #111;
+}
+
+#saldoDisponible {
+  display: block;
+  font-size: clamp(34px, 8vw, 48px);
+  line-height: 1.3;
+  margin: 6px 0 20px;
+  overflow-wrap: anywhere;
+}
+
+.saldos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  border-top: 1px solid #bca000;
+  padding-top: 16px;
+}
+
+.saldos span,
+.saldos b {
+  display: block;
+}
+
+.saldos span {
+  font-size: 12px;
+}
+
+.saldos b {
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+
+.reservado {
+  font-size: 13px;
+  margin-top: 16px;
+}
+
+.bono {
+  font-size: 30px;
+  color: var(--amarillo);
+  font-weight: bold;
+}
+
+button,
+.boton {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--amarillo);
+  color: #111;
+  font: inherit;
+  font-weight: bold;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+.montos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.montos button,
+.secundario {
+  background: transparent;
+  color: var(--amarillo);
+  border: 1px solid var(--amarillo);
+}
+
+.montos button {
+  padding: 12px 4px;
+}
+
+.fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fila .secundario {
+  width: auto;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.recarga {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--borde);
+}
+
+.recarga strong,
+.recarga span {
+  display: block;
+}
+
+.recarga span {
+  color: var(--suave);
+  font-size: 13px;
+}
+
+#masRecargas {
+  margin-top: 16px;
+}
+
+footer {
+  padding: 20px;
+  text-align: center;
+  font-size: 12px;
+}
+
+@media (max-width: 420px) {
+  .encabezado {
+    padding: 16px;
+  }
+
+  .marca {
+    font-size: 20px;
+  }
+
+  .tarjeta,
+  .tarjeta-saldo {
+    padding: 17px;
+  }
+}
+/* STUDIO70_MOVIMIENTOS_WEB_V1 */
+
+.s70-movimientos {
+  margin: 20px 0;
+  padding: 20px;
+  background: var(--panel, #1c1c1c);
+  border: 1px solid #363636;
+  border-radius: 16px;
+}
+
+.s70-movimientos h2 {
+  margin: 0 0 8px;
+  color: #ffd400;
+  font-size: 20px;
+}
+
+.s70-movimientos p {
+  color: #bcbcbc;
+  font-size: 14px;
+}
+
+.s70-movimiento {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 0;
+  border-bottom: 1px solid #363636;
+}
+
+.s70-movimiento small {
+  display: block;
+  margin-top: 5px;
+  color: #bcbcbc;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.s70-movimiento > div {
+  min-width: 0;
+}
+
+.s70-monto-movimiento {
+  white-space: nowrap;
+  font-size: 16px;
+}
+
+.s70-credito {
+  color: #4ade80;
+}
+
+.s70-movimientos button {
+  margin-top: 16px;
+  width: 100%;
+}
+
+@media (max-width: 480px) {
+  .s70-movimientos {
+    padding: 14px;
+  }
+
+  .s70-movimiento {
+    gap: 8px;
+  }
+
+  .s70-monto-movimiento {
+    font-size: 14px;
+  }
+}
+
+/* FIN STUDIO70_MOVIMIENTOS_WEB_V1 */

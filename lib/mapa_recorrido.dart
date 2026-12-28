@@ -1,3 +1,7 @@
+import 'firebase_conexiones.dart';
+
+import 'package:flutter/foundation.dart';
+
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -19,8 +23,7 @@ class MapaRecorrido extends StatefulWidget {
   });
 
   @override
-  State<MapaRecorrido> createState() =>
-      _MapaRecorridoState();
+  State<MapaRecorrido> createState() => _MapaRecorridoState();
 }
 
 class _MapaRecorridoState extends State<MapaRecorrido> {
@@ -31,15 +34,10 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
   BitmapDescriptor? _iconoRecogida;
   BitmapDescriptor? _iconoEntrega;
 
-  LatLng get _origen => LatLng(
-        widget.origen.latitud,
-        widget.origen.longitud,
-      );
+  LatLng get _origen => LatLng(widget.origen.latitud, widget.origen.longitud);
 
-  LatLng get _destino => LatLng(
-        widget.destino.latitud,
-        widget.destino.longitud,
-      );
+  LatLng get _destino =>
+      LatLng(widget.destino.latitud, widget.destino.longitud);
 
   @override
   void initState() {
@@ -50,9 +48,7 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
   }
 
   @override
-  void didUpdateWidget(
-    covariant MapaRecorrido oldWidget,
-  ) {
+  void didUpdateWidget(covariant MapaRecorrido oldWidget) {
     super.didUpdateWidget(oldWidget);
 
     if (oldWidget.polyline != widget.polyline ||
@@ -74,10 +70,7 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
     super.dispose();
   }
 
-  Future<BitmapDescriptor> _generarMarcador(
-    Color color,
-    String letra,
-  ) async {
+  Future<BitmapDescriptor> _generarMarcador(Color color, String letra) async {
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
 
@@ -127,42 +120,26 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
 
     texto.layout();
 
-    texto.paint(
-      canvas,
-      Offset(
-        50 - texto.width / 2,
-        45 - texto.height / 2,
-      ),
-    );
+    texto.paint(canvas, Offset(50 - texto.width / 2, 45 - texto.height / 2));
 
     texto.dispose();
 
     final picture = recorder.endRecording();
 
-    final imagen = await picture.toImage(
-      ancho.toInt(),
-      alto.toInt(),
-    );
+    final imagen = await picture.toImage(ancho.toInt(), alto.toInt());
 
     picture.dispose();
 
-    final datos = await imagen.toByteData(
-      format: ui.ImageByteFormat.png,
-    );
+    final datos = await imagen.toByteData(format: ui.ImageByteFormat.png);
 
     imagen.dispose();
 
     if (datos == null) {
-      throw Exception(
-        'No fue posible generar el marcador.',
-      );
+      throw Exception('No fue posible generar el marcador.');
     }
 
     return BitmapDescriptor.bytes(
-      datos.buffer.asUint8List(
-        datos.offsetInBytes,
-        datos.lengthInBytes,
-      ),
+      datos.buffer.asUint8List(datos.offsetInBytes, datos.lengthInBytes),
       width: 42,
       height: 50,
     );
@@ -170,15 +147,9 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
 
   Future<void> _prepararMarcadores() async {
     try {
-      final recogida = await _generarMarcador(
-        const Color(0xFF16A34A),
-        'A',
-      );
+      final recogida = await _generarMarcador(const Color(0xFF16A34A), 'A');
 
-      final entrega = await _generarMarcador(
-        const Color(0xFFDC2626),
-        'B',
-      );
+      final entrega = await _generarMarcador(const Color(0xFFDC2626), 'B');
 
       if (!mounted) return;
 
@@ -187,17 +158,13 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
         _iconoEntrega = entrega;
       });
     } catch (e) {
-      debugPrint(
-        'Error generando marcadores: $e',
-      );
+      debugPrint('Error generando marcadores: $e');
     }
   }
 
   void _actualizarRuta() {
     try {
-      _puntosRuta = _decodificarPolyline(
-        widget.polyline,
-      );
+      _puntosRuta = _decodificarPolyline(widget.polyline);
     } catch (e) {
       debugPrint('Error decodificando ruta: $e');
       _puntosRuta = [];
@@ -218,28 +185,21 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
 
       do {
         if (index >= encoded.length || shift > 30) {
-          throw const FormatException(
-            'Polyline no valida',
-          );
+          throw const FormatException('Polyline no valida');
         }
 
         byte = encoded.codeUnitAt(index++) - 63;
 
         if (byte < 0 || byte > 63) {
-          throw const FormatException(
-            'Caracter no valido',
-          );
+          throw const FormatException('Caracter no valido');
         }
 
-        resultado +=
-            (byte & 0x1f) * (1 << shift);
+        resultado += (byte & 0x1f) * (1 << shift);
 
         shift += 5;
       } while (byte >= 0x20);
 
-      return resultado.isOdd
-          ? -(resultado ~/ 2) - 1
-          : resultado ~/ 2;
+      return resultado.isOdd ? -(resultado ~/ 2) - 1 : resultado ~/ 2;
     }
 
     while (index < encoded.length) {
@@ -249,16 +209,11 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
       final latitud = lat / 100000.0;
       final longitud = lng / 100000.0;
 
-      if (latitud.abs() > 90 ||
-          longitud.abs() > 180) {
-        throw const FormatException(
-          'Coordenadas no validas',
-        );
+      if (latitud.abs() > 90 || longitud.abs() > 180) {
+        throw const FormatException('Coordenadas no validas');
       }
 
-      puntos.add(
-        LatLng(latitud, longitud),
-      );
+      puntos.add(LatLng(latitud, longitud));
     }
 
     return puntos;
@@ -269,11 +224,7 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
 
     if (controller == null || !mounted) return;
 
-    final puntos = [
-      _origen,
-      _destino,
-      ..._puntosRuta,
-    ];
+    final puntos = [_origen, _destino, ..._puntosRuta];
 
     double sur = puntos.first.latitude;
     double norte = puntos.first.latitude;
@@ -303,12 +254,7 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
     );
 
     try {
-      await controller.animateCamera(
-        CameraUpdate.newLatLngBounds(
-          limites,
-          45,
-        ),
-      );
+      await controller.animateCamera(CameraUpdate.newLatLngBounds(limites, 45));
     } catch (e) {
       debugPrint('Error ajustando mapa: $e');
     }
@@ -319,8 +265,7 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
       Marker(
         markerId: const MarkerId('recogida'),
         position: _origen,
-        icon: _iconoRecogida ??
-            BitmapDescriptor.defaultMarker,
+        icon: _iconoRecogida ?? BitmapDescriptor.defaultMarker,
         anchor: const Offset(0.5, 0.96),
         infoWindow: InfoWindow(
           title: 'A - Punto de recogida',
@@ -330,8 +275,7 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
       Marker(
         markerId: const MarkerId('entrega'),
         position: _destino,
-        icon: _iconoEntrega ??
-            BitmapDescriptor.defaultMarker,
+        icon: _iconoEntrega ?? BitmapDescriptor.defaultMarker,
         anchor: const Offset(0.5, 0.96),
         infoWindow: InfoWindow(
           title: 'B - Punto de entrega',
@@ -357,11 +301,7 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
     };
   }
 
-  Widget _leyendaMarcador(
-    String letra,
-    String titulo,
-    Color color,
-  ) {
+  Widget _leyendaMarcador(String letra, String titulo, Color color) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -369,10 +309,7 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
           width: 24,
           height: 24,
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           child: Text(
             letra,
             style: const TextStyle(
@@ -393,9 +330,7 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
       margin: const EdgeInsets.only(bottom: 24),
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(
-          color: Colors.grey.shade300,
-        ),
+        border: Border.all(color: Colors.grey.shade300),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -405,17 +340,11 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
             padding: EdgeInsets.all(15),
             child: Row(
               children: [
-                Icon(
-                  Icons.map_outlined,
-                  color: Colors.black,
-                ),
+                Icon(Icons.map_outlined, color: Colors.black),
                 SizedBox(width: 10),
                 Text(
                   'Recorrido de tu envío',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -423,30 +352,43 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
 
           SizedBox(
             height: 300,
-            child: GoogleMap(
-              initialCameraPosition: CameraPosition(
-                target: _origen,
-                zoom: 13,
-              ),
-              markers: _crearMarcadores(),
-              polylines: _crearPolylines(),
-              mapType: MapType.normal,
-              zoomControlsEnabled: true,
-              myLocationEnabled: false,
-              myLocationButtonEnabled: false,
-              compassEnabled: true,
-              mapToolbarEnabled: false,
-              onMapCreated: (controller) {
-                _mapController = controller;
+            child: /* STUDIO70_MAPA_DEMO_V1 */
+                (!kIsWeb &&
+                    defaultTargetPlatform == TargetPlatform.android &&
+                    FirebaseConexiones.entornoDocumentalLocal)
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'Mapa desactivado en STUDIO 70 DEMO.\n'
+                        'Las operaciones del servicio siguen disponibles.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                : GoogleMap(
+                    initialCameraPosition: CameraPosition(
+                      target: _origen,
+                      zoom: 13,
+                    ),
+                    markers: _crearMarcadores(),
+                    polylines: _crearPolylines(),
+                    mapType: MapType.normal,
+                    zoomControlsEnabled: true,
+                    myLocationEnabled: false,
+                    myLocationButtonEnabled: false,
+                    compassEnabled: true,
+                    mapToolbarEnabled: false,
+                    onMapCreated: (controller) {
+                      _mapController = controller;
 
-                WidgetsBinding.instance
-                    .addPostFrameCallback((_) {
-                  if (mounted) {
-                    _ajustarCamara();
-                  }
-                });
-              },
-            ),
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) {
+                          _ajustarCamara();
+                        }
+                      });
+                    },
+                  ),
           ),
 
           Padding(
@@ -456,29 +398,18 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
               spacing: 12,
               runSpacing: 10,
               children: [
-                _leyendaMarcador(
-                  'A',
-                  'Recogida',
-                  const Color(0xFF16A34A),
-                ),
+                _leyendaMarcador('A', 'Recogida', const Color(0xFF16A34A)),
 
                 const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.route,
-                      color: Colors.blue,
-                    ),
+                    Icon(Icons.route, color: Colors.blue),
                     SizedBox(width: 4),
                     Text('Ruta'),
                   ],
                 ),
 
-                _leyendaMarcador(
-                  'B',
-                  'Entrega',
-                  const Color(0xFFDC2626),
-                ),
+                _leyendaMarcador('B', 'Entrega', const Color(0xFFDC2626)),
               ],
             ),
           ),
@@ -489,9 +420,7 @@ class _MapaRecorridoState extends State<MapaRecorrido> {
               child: Text(
                 'El recorrido no está disponible.',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.orange,
-                ),
+                style: TextStyle(color: Colors.orange),
               ),
             ),
         ],

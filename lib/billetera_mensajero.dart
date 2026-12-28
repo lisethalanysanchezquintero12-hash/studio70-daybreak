@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
 import 'firebase_conexiones.dart';
+import 'retiros_mensajero.dart';
 
 class BilleteraMensajero extends StatefulWidget {
   const BilleteraMensajero({super.key});
@@ -20,6 +21,17 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
   bool _ocupado = false;
   bool _cargado = false;
   int _saldo = 0;
+
+  // STUDIO70_GANANCIAS_ANDROID_V1
+  int? _saldoGanancias;
+  bool _consultandoGanancias = false;
+  bool _pagosBilleteraHabilitados = false;
+  String? _errorGanancias;
+
+  static const bool _gananciasEntornoLocal = bool.fromEnvironment(
+    'USE_EMULATORS',
+    defaultValue: false,
+  );
   String? _error;
   String? _recargaIdPendiente;
   int? _montoPendiente;
@@ -231,6 +243,183 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
         .toList();
   }
 
+  Future<void> _consultarGanancias() async {
+    if (!_gananciasEntornoLocal || !mounted) return;
+    if (_consultandoGanancias) return;
+
+    setState(() {
+      _consultandoGanancias = true;
+      _saldoGanancias = null;
+      _pagosBilleteraHabilitados = false;
+      _errorGanancias = null;
+    });
+
+    try {
+      _verificarSesion();
+
+      final usuario = FirebaseConexiones.auth.currentUser;
+
+      if (usuario == null || usuario.isAnonymous) {
+        throw StateError('Sesion operativa requerida.');
+      }
+
+      await usuario.getIdToken(true);
+      _verificarSesion();
+
+      final respuesta = await FirebaseConexiones.funciones
+          .httpsCallable(
+            'consultarGananciasMensajero',
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 60)),
+          )
+          .call(<String, dynamic>{});
+
+      _verificarSesion();
+
+      final datos = Map<String, dynamic>.from(respuesta.data as Map);
+
+      final saldo = datos['saldoGanancias'];
+
+      if (datos['exitoso'] != true ||
+          datos['moneda'] != 'COP' ||
+          saldo is! int ||
+          saldo < 0 ||
+          datos['pagosBilleteraHabilitados'] is! bool) {
+        throw StateError('Respuesta de ganancias inconsistente.');
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _saldoGanancias = saldo;
+        _pagosBilleteraHabilitados = datos['pagosBilleteraHabilitados'] == true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _saldoGanancias = null;
+        _pagosBilleteraHabilitados = false;
+        _errorGanancias = 'No fue posible consultar tus ganancias.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _consultandoGanancias = false);
+      }
+    }
+  }
+
+  Widget _tarjetaGanancias() {
+    if (!_gananciasEntornoLocal ||
+        _uidBilletera.isEmpty ||
+        FirebaseConexiones.auth.currentUser?.uid != _uidBilletera) {
+      return const SizedBox.shrink();
+    }
+
+    return Card(
+      color: const Color(0xFF171717),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Icon(
+              Icons.account_balance_wallet,
+              color: Colors.greenAccent,
+              size: 30,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'MIS GANANCIAS',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white70,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (_consultandoGanancias)
+              const LinearProgressIndicator()
+            else
+              Text(
+                _saldoGanancias == null ? '--' : _cop(_saldoGanancias!),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.greenAccent,
+                  fontSize: 36,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            const SizedBox(height: 8),
+            const Text(
+              'Ingresos por servicios pagados con billetera.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70),
+            ),
+            if (_saldoGanancias != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  _pagosBilleteraHabilitados
+                      ? 'Servicios prepagados habilitados'
+                      : 'Servicios prepagados no habilitados',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              ),
+            if (_errorGanancias != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  _errorGanancias!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.orangeAccent),
+                ),
+              ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _consultandoGanancias || _ocupado
+                  ? null
+                  : _consultarGanancias,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Actualizar ganancias'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.greenAccent,
+              ),
+            ),
+            // STUDIO70_ACCESO_RETIROS_ANDROID_V1
+            FilledButton.icon(
+              onPressed: _ocupado || _consultandoGanancias
+                  ? null
+                  : () async {
+                      _verificarSesion();
+
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const RetirosMensajero(),
+                        ),
+                      );
+
+                      if (!mounted ||
+                          FirebaseConexiones.auth.currentUser?.uid !=
+                              _uidBilletera) {
+                        return;
+                      }
+
+                      await _consultarGanancias();
+                    },
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('MIS RETIROS'),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.amber,
+                foregroundColor: Colors.black,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _consultar() async {
     _verificarSesion();
     final resultados = await Future.wait([
@@ -261,6 +450,8 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
       _cargado = true;
       _error = null;
     });
+
+    await _consultarGanancias();
   }
 
   Future<void> _actualizar() async {
@@ -397,7 +588,7 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
               child: Column(
                 children: [
                   const Text(
-                    'SALDO DISPONIBLE',
+                    'SALDO PARA COMISIONES',
                     style: TextStyle(color: Colors.white70),
                   ),
                   const SizedBox(height: 12),
@@ -414,6 +605,10 @@ class _BilleteraMensajeroState extends State<BilleteraMensajero> {
               ),
             ),
           ),
+          if (_gananciasEntornoLocal) ...[
+            const SizedBox(height: 16),
+            _tarjetaGanancias(),
+          ],
           const SizedBox(height: 20),
           const Text(
             'Recargar saldo',

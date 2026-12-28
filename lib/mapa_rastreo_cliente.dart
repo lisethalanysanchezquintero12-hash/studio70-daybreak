@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'firebase_conexiones.dart';
 
 import 'dart:async';
@@ -251,42 +253,59 @@ class _MapaRastreoClienteState extends State<MapaRastreoCliente> {
 
           SizedBox(
             height: 350,
-            child: GoogleMap(
-              initialCameraPosition: CameraPosition(target: posicion, zoom: 15),
+            child: /* STUDIO70_MAPA_DEMO_V1 */
+                (!kIsWeb &&
+                    defaultTargetPlatform == TargetPlatform.android &&
+                    FirebaseConexiones.entornoDocumentalLocal)
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'Mapa desactivado en STUDIO 70 DEMO.\n'
+                        'Las operaciones del servicio siguen disponibles.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                : GoogleMap(
+                    initialCameraPosition: CameraPosition(
+                      target: posicion,
+                      zoom: 15,
+                    ),
 
-              onMapCreated: (controlador) {
-                if (!_sesionVigente(uid) ||
-                    widget.codigo != codigoMapa ||
-                    _mensajeroSuscrito != mensajeroId) {
-                  return;
-                }
-                _controladorMapa = controlador;
+                    onMapCreated: (controlador) {
+                      if (!_sesionVigente(uid) ||
+                          widget.codigo != codigoMapa ||
+                          _mensajeroSuscrito != mensajeroId) {
+                        return;
+                      }
+                      _controladorMapa = controlador;
 
-                if (!_centradoInicial) {
-                  _centradoInicial = true;
+                      if (!_centradoInicial) {
+                        _centradoInicial = true;
 
-                  controlador.moveCamera(
-                    CameraUpdate.newLatLngZoom(posicion, 15),
-                  );
-                }
-              },
+                        controlador.moveCamera(
+                          CameraUpdate.newLatLngZoom(posicion, 15),
+                        );
+                      }
+                    },
 
-              markers: {
-                Marker(
-                  markerId: MarkerId(mensajeroId),
-                  position: posicion,
-                  infoWindow: const InfoWindow(
-                    title: 'Tu mensajero',
-                    snippet: 'Última ubicación recibida',
+                    markers: {
+                      Marker(
+                        markerId: MarkerId(mensajeroId),
+                        position: posicion,
+                        infoWindow: const InfoWindow(
+                          title: 'Tu mensajero',
+                          snippet: 'Última ubicación recibida',
+                        ),
+                      ),
+                    },
+
+                    myLocationEnabled: false,
+                    myLocationButtonEnabled: false,
+                    zoomControlsEnabled: true,
+                    mapToolbarEnabled: false,
                   ),
-                ),
-              },
-
-              myLocationEnabled: false,
-              myLocationButtonEnabled: false,
-              zoomControlsEnabled: true,
-              mapToolbarEnabled: false,
-            ),
           ),
 
           Padding(

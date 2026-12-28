@@ -22,7 +22,7 @@ class FirebaseConexiones {
     final aplicacion = app;
 
     if (!_usarEmuladores ||
-        aplicacion.options.projectId != 'demo-studio70-restauracion') {
+        aplicacion.options.projectId != 'demo-studio70-mejoras') {
       throw StateError('Configuracion Auth local no autorizada.');
     }
 
@@ -32,7 +32,7 @@ class FirebaseConexiones {
 
     await instancia.useAuthEmulator(
       '127.0.0.1',
-      9199,
+      15000,
       automaticHostMapping: false,
     );
 
@@ -46,7 +46,7 @@ class FirebaseConexiones {
   static bool get authLocalConfigurada {
     if (!_usarEmuladores ||
         _appOperativa == null ||
-        _appOperativa!.options.projectId != 'demo-studio70-restauracion') {
+        _appOperativa!.options.projectId != 'demo-studio70-mejoras') {
       return false;
     }
 
@@ -76,14 +76,14 @@ class FirebaseConexiones {
 
   static bool get entornoDocumentalLocal {
     return _usarEmuladores &&
-        _appOperativa?.options.projectId == 'demo-studio70-restauracion';
+        _appOperativa?.options.projectId == 'demo-studio70-mejoras';
   }
 
   static bool get documentacionHabilitada {
     final proyecto = _appOperativa?.options.projectId;
 
     if (_usarEmuladores) {
-      return proyecto == 'demo-studio70-restauracion';
+      return proyecto == 'demo-studio70-mejoras';
     }
 
     return _documentacionProduccion && proyecto == 'studio-70-d91e3';
@@ -108,18 +108,18 @@ class FirebaseConexiones {
   }
 
   static Future<void> configurarStoragePruebas() async {
-    if (app.options.projectId != 'demo-studio70-restauracion') {
+    if (app.options.projectId != 'demo-studio70-mejoras') {
       throw StateError('Storage solo autorizado en pruebas');
     }
 
     final instancia = FirebaseStorage.instanceFor(
       app: app,
-      bucket: 'demo-studio70-restauracion.appspot.com',
+      bucket: 'demo-studio70-mejoras.appspot.com',
     );
 
     await instancia.useStorageEmulator(
       '127.0.0.1',
-      9198,
+      15003,
       automaticHostMapping: false,
     );
 

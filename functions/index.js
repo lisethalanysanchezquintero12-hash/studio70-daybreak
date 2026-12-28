@@ -6,6 +6,7 @@ const {
   verificarFuncionesLocales,
   verificarFuncionesOperativas,
   verificarAuthOperativo,
+  verificarEntornoDocumentalOperativo,
 } = require("./entorno_studio70");
 
 /**
@@ -52,7 +53,7 @@ const {
   getFirestore,
   FieldValue,
   Timestamp,
-} = require("firebase-admin/firestore");
+  FieldPath} = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
 const {onDocumentCreated} = require("firebase-functions/v2/firestore");
 const {seleccionarDestinatarios} = require("./notificaciones");
@@ -61,17 +62,65 @@ initializeApp();
 
 const db = getFirestore();
 
+const pagosClientesStudio70 =
+  require("./transacciones_pagos_clientes")
+      .crearTransaccionesPagosClientes(db);
+
+const motorPagosClientesStudio70 =
+  require("./pagos_servicios_clientes");
+
 setGlobalOptions({
   maxInstances: 3,
   region: "us-central1",
 });
 
-const {obtenerCabecerasGoogle} = require("./google_oauth");
+const {
+  obtenerCabecerasPlaces,
+  obtenerCabecerasRoutes,
+} = require("./google_oauth");
+
+/**
+ * Obtiene credenciales Routes segun entorno autorizado.
+ * @return {Promise<Object>} Cabeceras autenticadas.
+ */
+async function obtenerCabecerasRoutesOperativas() {
+  if (esEmuladorAppCheckStudio70()) {
+    return obtenerCabecerasRoutes();
+  }
+
+  const proyecto = process.env.GCLOUD_PROJECT ||
+    process.env.GOOGLE_CLOUD_PROJECT;
+
+  if (proyecto !== "studio-70-d91e3") {
+    throw new HttpsError(
+        "failed-precondition",
+        "Entorno Google Routes no autorizado.",
+    );
+  }
+
+  const clave = googleRoutesApiKey.value();
+
+  if (typeof clave !== "string" || !clave.trim()) {
+    throw new HttpsError(
+        "failed-precondition",
+        "Google Routes no configurado.",
+    );
+  }
+
+  return {"X-Goog-Api-Key": clave.trim()};
+}
+
+const {
+  zonaVerificada,
+  crearCotizarCombo,
+} = require("./cotizacion_servicios_v2");
+const combosServiciosV2 = require("./combos_servicios_v2");
 
 const cedulaHmacKey = defineSecret("CEDULA_HMAC_KEY");
+const googleRoutesApiKey = defineSecret("STUDIO70_GOOGLE_ROUTES_API_KEY");
 
 // TARIFAS STUDIO 70
-const TARIFA_MINIMA = 6000;
+// Sin tarifa minima para domicilios individuales.
 const PRECIO_KILOMETRO = 1500;
 const COMISION_EMPRESA = 0.10;
 // VIGENCIA DE LA CONEXION GPS DEL MENSAJERO
@@ -113,9 +162,14 @@ function dentroDeCobertura(punto) {
  * Consulta una ubicacion oficial en Google Places.
  * @param {string} placeId Identificador del lugar.
  * @param {?string} sessionToken Token de sesion de busqueda.
+ * @param {boolean} [incluirZonaTarifa=false] Incluye la zona tarifaria.
  * @return {Promise<Object>} Ubicacion verificada.
  */
-async function verificarUbicacion(placeId, sessionToken = null) {
+async function verificarUbicacion(
+    placeId,
+    sessionToken = null,
+    incluirZonaTarifa = false,
+) {
   if (typeof placeId !== "string" ||
     placeId.trim().length === 0 ||
     placeId.length > 300) {
@@ -135,7 +189,7 @@ async function verificarUbicacion(placeId, sessionToken = null) {
   const respuesta = await fetch(url, {
     method: "GET",
     headers: {
-      ...(await obtenerCabecerasGoogle()),
+      ...(await obtenerCabecerasPlaces()),
       "X-Goog-FieldMask":
         "id,formattedAddress,location,addressComponents",
     },
@@ -199,6 +253,24 @@ async function verificarUbicacion(placeId, sessionToken = null) {
 
   ubicacion.departamento =
     obtenerComponente("administrative_area_level_1");
+
+  if (incluirZonaTarifa === true) {
+    try {
+      ubicacion.zonaTarifa = zonaVerificada(
+          componentes,
+          ubicacion.direccion,
+      );
+    } catch (error) {
+      logger.warn("Direccion sin zona tarifaria verificable", {
+        placeId: ubicacion.placeId,
+      });
+
+      throw new HttpsError(
+          "failed-precondition",
+          "No fue posible verificar la zona tarifaria de la direccion.",
+      );
+    }
+  }
 
   return ubicacion;
 }
@@ -279,13 +351,16 @@ async function controlarConsumo(uid) {
   });
 }
 
+const controlarConsumoRutas = require("./control_rutas_mensajeros")
+    .crearControlRutas(db, HttpsError);
+
 // FUNCION PRINCIPAL DE COTIZACIONES
 /**
  * Identifica exclusivamente el entorno local autorizado.
  * @return {boolean} Indica si se permite la excepcion local.
  */
 function esEmuladorAppCheckStudio70() {
-  const proyecto = "demo-studio70-restauracion";
+  const proyecto = "demo-studio70-mejoras";
   const proyectos = [
     process.env.GCLOUD_PROJECT,
     process.env.GOOGLE_CLOUD_PROJECT,
@@ -294,7 +369,7 @@ function esEmuladorAppCheckStudio70() {
   return proyectos.length > 0 &&
     proyectos.every((valor) => valor === proyecto) &&
     process.env.FUNCTIONS_EMULATOR === "true" &&
-    process.env.FIRESTORE_EMULATOR_HOST === "127.0.0.1:8281" &&
+    process.env.FIRESTORE_EMULATOR_HOST === "127.0.0.1:15001" &&
     process.env.STUDIO70_PRODUCCION_HABILITADA !== "true";
 }
 
@@ -804,6 +879,7 @@ exports.registrarCliente = onCallProtegidaStudio70(
 exports.cotizarServicio = onCallProtegidaStudio70(
     {
 
+      secrets: [googleRoutesApiKey],
       timeoutSeconds: 30,
       memory: "256MiB",
       maxInstances: 3,
@@ -853,7 +929,7 @@ exports.cotizarServicio = onCallProtegidaStudio70(
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(await obtenerCabecerasGoogle()),
+            ...(await obtenerCabecerasRoutesOperativas()),
             "X-Goog-FieldMask":
             "routes.distanceMeters,routes.duration," +
             "routes.polyline.encodedPolyline",
@@ -924,10 +1000,16 @@ exports.cotizarServicio = onCallProtegidaStudio70(
         ruta.polyline.encodedPolyline || "" : "";
 
         // CALCULAR PRECIO
-        const precioTotal = Math.max(
-            TARIFA_MINIMA,
-            Math.round(kilometros * PRECIO_KILOMETRO),
+        const precioTotal = Math.round(
+            kilometros * PRECIO_KILOMETRO,
         );
+
+        if (!Number.isSafeInteger(precioTotal) || precioTotal <= 0) {
+          throw new HttpsError(
+              "failed-precondition",
+              "La ruta es demasiado corta para generar una tarifa valida.",
+          );
+        }
 
         // CALCULAR COMISION STUDIO 70
         const comisionEmpresa = Math.round(
@@ -1015,6 +1097,291 @@ exports.cotizarServicio = onCallProtegidaStudio70(
       }
     },
 );
+// COTIZACION SEGURA DE COMBOS - SOLO DEMO AUTORIZADA
+
+const cotizarComboServicioInterno = crearCotizarCombo({
+  db,
+  HttpsError,
+
+  verificarEntorno: () => verificarFuncionesOperativas(db),
+
+  verificarUbicacion,
+
+  controlarConsumo,
+
+  cabeceras: obtenerCabecerasRoutesOperativas,
+
+  fetchFn: fetch,
+
+  serverTimestamp: () => FieldValue.serverTimestamp(),
+
+  timestamp: (ms) => Timestamp.fromMillis(ms),
+});
+
+exports.cotizarComboServicio = onCallProtegidaStudio70(
+    {
+      secrets: [googleRoutesApiKey],
+      timeoutSeconds: 60,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 5,
+    },
+    cotizarComboServicioInterno,
+);
+
+
+const rutaMensajeroStudio70 = require("./ruta_mensajero_v1")
+    .crearRuta({
+      db,
+      verificarEntorno: () => verificarFuncionesOperativas(db),
+      controlarConsumo: controlarConsumoRutas,
+      cabeceras: obtenerCabecerasRoutesOperativas,
+      fetchFn: fetch,
+    });
+
+exports.consultarRutaMensajero = onCallProtegidaStudio70(
+    {
+      secrets: [googleRoutesApiKey],
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 5,
+    },
+    rutaMensajeroStudio70,
+);
+// CONFIRMACION DE COMBOS V2 - UNA SOLA SOLICITUD
+exports.confirmarComboServicio = onCallProtegidaStudio70(
+    {
+      timeoutSeconds: 60,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 5,
+    },
+    async (request) => {
+      const uid = request.auth?.uid;
+      if (
+        !uid ||
+        request.auth.token?.firebase?.sign_in_provider !== "password" ||
+          request.auth.token?.email_verified !== true) {
+        throw new HttpsError("unauthenticated",
+            "Inicia sesion con tu cuenta verificada.");
+      }
+      combosServiciosV2.exigirDemo(
+          {versionCombo: request.data?.versionCombo},
+          db,
+      );
+      const datos = request.data || {};
+      if (datos.modalidad !== "combo" || datos.versionCombo !== 1 ||
+          datos.versionContactos !== 1 ||
+          typeof datos.cotizacionId !== "string" ||
+          !/^[A-Za-z0-9]{20}$/.test(datos.cotizacionId)) {
+        throw new HttpsError("invalid-argument", "Datos del combo invalidos.");
+      }
+      let metodoPago;
+      try {
+        metodoPago = motorPagosClientesStudio70.metodoPago(datos);
+      } catch (_) {
+        throw new HttpsError("invalid-argument", "Metodo de pago invalido.");
+      }
+      const consentimientoLegal = validarConsentimientoLegalStudio70(
+          datos.consentimientoLegal, request);
+      const validarTexto = (v, max) => typeof v === "string" &&
+        v.trim().length > 0 && v.trim().length <= max;
+      if (!validarTexto(datos.nombreRemitente, 100) ||
+          !validarTexto(datos.telefonoRemitente, 30) ||
+          !/^\+?[0-9]{7,15}$/.test(
+              datos.telefonoRemitente.replace(/[\s()-]/g, ""),
+          )) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Datos del remitente invalidos.",
+        );
+      }
+      const informacion = {
+        nombre: datos.nombre,
+        telefono: datos.telefono,
+        descripcion: datos.descripcion,
+      };
+      const contactos = {
+        nombreReceptorAutorizado: datos.nombreReceptorAutorizado,
+      };
+      const cotizacionRef = db.collection("cotizaciones_combos_v2")
+          .doc(datos.cotizacionId);
+      const solicitudRef = db.collection("solicitudes").doc();
+      const rastreoRef = db.collection("rastreo").doc(solicitudRef.id);
+      const disponibleRef = db
+          .collection("servicios_disponibles")
+          .doc(solicitudRef.id);
+      try {
+        return await db.runTransaction(async (transaction) => {
+          const [quoteSnap, perfilSnap] = await Promise.all([
+            transaction.get(cotizacionRef),
+            transaction.get(db.collection("clientes").doc(uid)),
+          ]);
+          if (!quoteSnap.exists) {
+            throw new HttpsError(
+                "not-found",
+                "Cotizacion combo no encontrada.",
+            );
+          }
+          if (!perfilSnap.exists || perfilSnap.data().activo !== true ||
+              perfilSnap.data().uid !== uid) {
+            throw new HttpsError(
+                "permission-denied",
+                "Cuenta de cliente no habilitada.",
+            );
+          }
+          const cotizacion = quoteSnap.data();
+          if (cotizacion.usuarioId !== uid) {
+            throw new HttpsError(
+                "permission-denied",
+                "Cotizacion ajena.",
+            );
+          }
+          if (cotizacion.utilizada === true) {
+            if (cotizacion.solicitudId &&
+                (cotizacion.metodoPago || "efectivo") === metodoPago) {
+              return {exitoso: true, solicitudId: cotizacion.solicitudId,
+                codigoRastreo: cotizacion.solicitudId, pedidoExistente: true,
+                precioTotal: cotizacion.precioTotal};
+            }
+            throw new HttpsError(
+                "already-exists",
+                "Cotizacion combo ya utilizada.",
+            );
+          }
+          if (cotizacion.estado !== "vigente" || !cotizacion.fechaVencimiento ||
+              cotizacion.fechaVencimiento.toMillis() <= Date.now()) {
+            throw new HttpsError(
+                "failed-precondition",
+                "Cotizacion combo vencida.",
+            );
+          }
+          let preparados;
+          try {
+            combosServiciosV2.verificarTarifa(cotizacion);
+            preparados = combosServiciosV2.preparar(
+                cotizacion, datos, informacion, contactos);
+          } catch (error) {
+            if (error instanceof HttpsError) throw error;
+            throw new HttpsError(
+                "invalid-argument",
+                "Contactos o tarifa del combo invalidos.",
+            );
+          }
+          if (metodoPago === "billetera") {
+            await pagosClientesStudio70.reservar(transaction, {
+              uid, servicioId: solicitudRef.id, cotizacion, auth: request.auth,
+            });
+          }
+          if (consentimientoLegal) {
+            const evidenciaRef = db.collection("consentimientos_legales")
+                .doc("pedido_" + solicitudRef.id + "_v1");
+            transaction.create(evidenciaRef, {
+              ...consentimientoLegal,
+              origen: politicaConsentimientoStudio70(request).origen,
+              usuarioId: uid, solicitudId: solicitudRef.id,
+              tipo: "confirmacion_pedido",
+              fechaAceptacion: FieldValue.serverTimestamp(),
+            });
+          }
+          const primera = preparados.entregas[0];
+          const solicitud = {
+            ...preparados,
+            versionEvidencias: 1,
+            usuarioId: uid,
+            cotizacionId: datos.cotizacionId,
+            nombreRemitente: datos.nombreRemitente.trim(),
+            telefonoRemitente: datos.telefonoRemitente.trim(),
+            nombre: primera.nombre,
+            telefono: primera.telefono,
+            descripcion: primera.descripcion,
+            nombreReceptorAutorizado: primera.nombreReceptorAutorizado,
+            origen: cotizacion.origen,
+            destino: primera.destino,
+            direccionRecogida: cotizacion.origen.direccion,
+            direccionEntrega: primera.destino.direccion,
+            municipioRecogida: cotizacion.origen.municipio,
+            barrioRecogida: cotizacion.origen.barrio,
+            departamentoRecogida: cotizacion.origen.departamento,
+            municipioEntrega: primera.destino.municipio,
+            barrioEntrega: primera.destino.barrio,
+            departamentoEntrega: primera.destino.departamento,
+            distanciaMetros: cotizacion.distanciaMetros,
+            distanciaKm: cotizacion.distanciaKm,
+            duracion: cotizacion.duracion,
+            precioTotal: cotizacion.precioTotal,
+            comisionEmpresa: cotizacion.comisionEmpresa,
+            gananciaMensajero: cotizacion.gananciaMensajero,
+            moneda: "COP",
+            ...(metodoPago === "billetera" ? {
+              metodoPago: "billetera",
+              cobrarAlCliente: false,
+            } : {}),
+            estado: "pendiente",
+            mensajeroId: null,
+            fechaCreacion: FieldValue.serverTimestamp(),
+            ultimaActualizacion: FieldValue.serverTimestamp(),
+          };
+          transaction.create(solicitudRef, solicitud);
+          const primeraDestino = primera.destino;
+          transaction.create(disponibleRef, {
+            modalidad: "combo", versionCombo: 1,
+            solicitudId: solicitudRef.id,
+            cantidadEntregas: preparados.cantidadEntregas,
+            direccionRecogida: cotizacion.origen.direccion,
+            direccionEntrega: primeraDestino.direccion,
+            municipioRecogida: cotizacion.origen.municipio,
+            barrioRecogida: cotizacion.origen.barrio,
+            municipioEntrega: primeraDestino.municipio,
+            barrioEntrega: primeraDestino.barrio,
+            origenAproximado: {
+              latitud: Number(cotizacion.origen.latitud.toFixed(2)),
+              longitud: Number(cotizacion.origen.longitud.toFixed(2)),
+            },
+            destinoAproximado: {
+              latitud: Number(primeraDestino.latitud.toFixed(2)),
+              longitud: Number(primeraDestino.longitud.toFixed(2)),
+            },
+            entregasResumen: preparados.entregas.map((e) => ({
+              orden: e.orden, zona: e.zona, precio: e.precio,
+              direccion: e.destino.direccion,
+            })),
+            distanciaMetros: cotizacion.distanciaMetros,
+            distanciaKm: cotizacion.distanciaKm,
+            duracion: cotizacion.duracion,
+            precioTotal: cotizacion.precioTotal,
+            gananciaMensajero: cotizacion.gananciaMensajero,
+            moneda: "COP", estado: "disponible",
+            fechaCreacion: FieldValue.serverTimestamp(),
+          });
+          transaction.create(rastreoRef, {
+            modalidad: "combo", versionCombo: 1,
+            estado: "pendiente", entregaActual: 1,
+            cantidadEntregas: preparados.cantidadEntregas,
+            direccionRecogida: cotizacion.origen.direccion,
+            direccionEntrega: primeraDestino.direccion,
+            origen: cotizacion.origen, destino: primeraDestino,
+            fechaCreacion: FieldValue.serverTimestamp(),
+            ultimaActualizacion: FieldValue.serverTimestamp(),
+          });
+          transaction.update(cotizacionRef, {
+            utilizada: true, estado: "utilizada",
+            metodoPago, solicitudId: solicitudRef.id,
+            fechaUtilizacion: FieldValue.serverTimestamp(),
+          });
+          return {exitoso: true, solicitudId: solicitudRef.id,
+            codigoRastreo: solicitudRef.id, pedidoExistente: false,
+            precioTotal: cotizacion.precioTotal};
+        });
+      } catch (error) {
+        if (error instanceof HttpsError) throw error;
+        logger.error("Error al confirmar combo", {tipo: error.name});
+        throw new HttpsError("internal", "No fue posible confirmar el combo.");
+      }
+    },
+);
+
 // CONFIRMACION SEGURA DE SERVICIOS
 exports.confirmarServicio = onCallProtegidaStudio70(
     {
@@ -1033,6 +1400,16 @@ exports.confirmarServicio = onCallProtegidaStudio70(
 
       const datos = request.data || {};
       const uid = request.auth.uid;
+
+      let metodoPago;
+      try {
+        metodoPago = motorPagosClientesStudio70.metodoPago(datos);
+      } catch (_) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Metodo de pago invalido.",
+        );
+      }
 
       const consentimientoLegal =
           validarConsentimientoLegalStudio70(
@@ -1110,6 +1487,12 @@ exports.confirmarServicio = onCallProtegidaStudio70(
               // EVITAR PEDIDOS DUPLICADOS
               if (cotizacion.utilizada === true) {
                 if (cotizacion.solicitudId) {
+                  if ((cotizacion.metodoPago || "efectivo") !== metodoPago) {
+                    throw new HttpsError(
+                        "failed-precondition",
+                        "La cotizacion ya tiene otro metodo de pago.",
+                    );
+                  }
                   return {
                     exitoso: true,
                     solicitudId: cotizacion.solicitudId,
@@ -1137,12 +1520,21 @@ exports.confirmarServicio = onCallProtegidaStudio70(
               }
 
               // VALIDAR PRECIO ORIGINAL
-              if (!Number.isInteger(cotizacion.precioTotal) ||
-            cotizacion.precioTotal < TARIFA_MINIMA) {
+              if (!Number.isSafeInteger(cotizacion.precioTotal) ||
+            cotizacion.precioTotal <= 0) {
                 throw new HttpsError(
                     "failed-precondition",
                     "El precio de la cotizacion no es valido.",
                 );
+              }
+
+              if (metodoPago === "billetera") {
+                await pagosClientesStudio70.reservar(transaction, {
+                  uid,
+                  servicioId: solicitudRef.id,
+                  cotizacion,
+                  auth: request.auth,
+                });
               }
 
               // CREAR SOLICITUD PRIVADA
@@ -1162,6 +1554,17 @@ exports.confirmarServicio = onCallProtegidaStudio70(
               }
 
               transaction.create(solicitudRef, {
+                ...(process.env.GCLOUD_PROJECT ===
+                  "demo-studio70-mejoras" &&
+                  process.env.FUNCTIONS_EMULATOR === "true" &&
+                  process.env.FIRESTORE_EMULATOR_HOST &&
+                  process.env.FIREBASE_AUTH_EMULATOR_HOST ? {
+                    versionEvidencias: 1,
+                  } : {}),
+                ...(metodoPago === "billetera" ? {
+                  metodoPago: "billetera",
+                  cobrarAlCliente: false,
+                } : {}),
                 usuarioId: uid,
                 cotizacionId: cotizacionId,
 
@@ -1216,6 +1619,10 @@ exports.confirmarServicio = onCallProtegidaStudio70(
               ).doc(solicitudRef.id);
 
               transaction.create(servicioDisponibleRef, {
+                ...(metodoPago === "billetera" ? {
+                  metodoPago: "billetera",
+                  cobrarAlCliente: false,
+                } : {}),
                 solicitudId: solicitudRef.id,
                 direccionRecogida: cotizacion.origen.direccion,
                 direccionEntrega: cotizacion.destino.direccion,
@@ -1269,6 +1676,9 @@ exports.confirmarServicio = onCallProtegidaStudio70(
 
               // MARCAR COTIZACION COMO UTILIZADA
               transaction.update(cotizacionRef, {
+                ...(metodoPago === "billetera" ? {
+                  metodoPago: "billetera",
+                } : {}),
                 utilizada: true,
                 estado: "utilizada",
                 solicitudId: solicitudRef.id,
@@ -1485,51 +1895,60 @@ exports.aceptarServicio = onCallProtegidaStudio70(
                 );
               }
 
+              if (solicitud.metodoPago === "billetera") {
+                await pagosClientesStudio70.aceptar(transaction, {
+                  servicioId,
+                  solicitud,
+                  mensajero,
+                  versionPagos: datos.versionPagos,
+                });
+              } else {
               // COBRAR COMISION EN LA MISMA TRANSACCION
-              const {debitar, validarComision} =
+                const {debitar, validarComision} =
                 require("./billetera_mensajeros");
-              const walletRef = db.collection(
-                  "billeteras_mensajeros",
-              ).doc(uid);
-              const movimientoRef = db.collection(
-                  "movimientos_billetera",
-              ).doc("comision_" + servicioId);
-              const walletSnap = await transaction.get(walletRef);
-              const movimientoSnap = await transaction.get(movimientoRef);
-              if (movimientoSnap.exists) {
-                throw new HttpsError(
-                    "failed-precondition",
-                    "El servicio ya tiene un cobro registrado.",
-                );
-              }
-              let comision;
-              let saldoPosterior;
-              try {
-                comision = validarComision(
-                    solicitud.precioTotal, solicitud.comisionEmpresa,
-                );
-                saldoPosterior = debitar(
+                const walletRef = db.collection(
+                    "billeteras_mensajeros",
+                ).doc(uid);
+                const movimientoRef = db.collection(
+                    "movimientos_billetera",
+                ).doc("comision_" + servicioId);
+                const walletSnap = await transaction.get(walletRef);
+                const movimientoSnap = await transaction.get(movimientoRef);
+                if (movimientoSnap.exists) {
+                  throw new HttpsError(
+                      "failed-precondition",
+                      "El servicio ya tiene un cobro registrado.",
+                  );
+                }
+                let comision;
+                let saldoPosterior;
+                try {
+                  comision = validarComision(
+                      solicitud.precioTotal, solicitud.comisionEmpresa,
+                  );
+                  saldoPosterior = debitar(
                     walletSnap.exists ? walletSnap.data().saldo : 0,
                     comision,
-                );
-              } catch (_) {
-                throw new HttpsError(
-                    "failed-precondition",
-                    "Saldo insuficiente o importes invalidos.",
-                );
+                  );
+                } catch (_) {
+                  throw new HttpsError(
+                      "failed-precondition",
+                      "Saldo insuficiente o importes invalidos.",
+                  );
+                }
+                transaction.set(walletRef, {
+                  saldo: saldoPosterior,
+                  ultimaActualizacion: FieldValue.serverTimestamp(),
+                }, {merge: true});
+                transaction.create(movimientoRef, {
+                  mensajeroId: uid,
+                  servicioId,
+                  tipo: "comision",
+                  monto: comision,
+                  saldoPosterior,
+                  fecha: FieldValue.serverTimestamp(),
+                });
               }
-              transaction.set(walletRef, {
-                saldo: saldoPosterior,
-                ultimaActualizacion: FieldValue.serverTimestamp(),
-              }, {merge: true});
-              transaction.create(movimientoRef, {
-                mensajeroId: uid,
-                servicioId,
-                tipo: "comision",
-                monto: comision,
-                saldoPosterior,
-                fecha: FieldValue.serverTimestamp(),
-              });
 
               // ASIGNAR PEDIDO AL MENSAJERO
 
@@ -1743,6 +2162,25 @@ exports.actualizarEstadoServicio = onCallProtegidaStudio70(
                 );
               }
 
+              // STUDIO70_ESTADOS_EVIDENCIAS_V1
+              await require("./proteccion_estados_evidencias").
+                  exigirEvidencias({
+                    db,
+                    transaction,
+                    servicioId,
+                    solicitud,
+                    nuevoEstado,
+                  });
+
+              if (solicitud.metodoPago === "billetera" &&
+                  nuevoEstado === "entregado") {
+                await pagosClientesStudio70.cerrar(transaction, {
+                  servicioId,
+                  solicitud,
+                  nuevoEstado,
+                });
+              }
+
               const actualizacion = {
                 estado: nuevoEstado,
                 ultimaActualizacion:
@@ -1828,6 +2266,199 @@ exports.actualizarEstadoServicio = onCallProtegidaStudio70(
       }
     },
 );
+// AVANCE TRANSACCIONAL DE ENTREGAS COMBO V2
+exports.completarEntregaCombo = onCallProtegidaStudio70(
+    {timeoutSeconds: 60, memory: "512MiB", maxInstances: 3, concurrency: 5},
+    async (request) => {
+      const uid = request.auth?.uid;
+      const datos = request.data || {};
+      if (
+        !uid ||
+        request.auth.token?.firebase?.sign_in_provider !== "password" ||
+          request.auth.token?.email_verified !== true) {
+        throw new HttpsError(
+            "unauthenticated",
+            "Sesion de mensajero verificada requerida.",
+        );
+      }
+      combosServiciosV2.exigirDemo({versionCombo: 1}, db);
+      if (Object.keys(datos).sort().join(",") !==
+          "nombreReceptorReal,ordenEntrega,servicioId" ||
+          typeof datos.servicioId !== "string" ||
+          !/^[A-Za-z0-9]{20}$/.test(datos.servicioId) ||
+          !Number.isInteger(datos.ordenEntrega) ||
+          datos.ordenEntrega < 1 || datos.ordenEntrega > 10 ||
+          typeof datos.nombreReceptorReal !== "string" ||
+          !datos.nombreReceptorReal.trim() ||
+          datos.nombreReceptorReal.trim().length > 100) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Datos de entrega incorrectos.",
+        );
+      }
+      const servicioId = datos.servicioId;
+      const servicioRef = db.collection("solicitudes").doc(servicioId);
+      const mensajeroRef = db.collection("mensajeros").doc(uid);
+      const rastreoRef = db.collection("rastreo").doc(servicioId);
+      try {
+        return await db.runTransaction(async (transaction) => {
+          const [mensajeroSnap, solicitudSnap, rastreoSnap] =
+            await Promise.all([
+              transaction.get(mensajeroRef), transaction.get(servicioRef),
+              transaction.get(rastreoRef),
+            ]);
+          if (
+            !mensajeroSnap.exists ||
+            !solicitudSnap.exists ||
+            !rastreoSnap.exists
+          ) {
+            throw new HttpsError(
+                "not-found",
+                "Servicio o mensajero no disponible.",
+            );
+          }
+          const mensajero = mensajeroSnap.data();
+          const solicitud = solicitudSnap.data();
+          if (mensajero.activo !== true || mensajero.rol !== "mensajero" ||
+              solicitud.mensajeroId !== uid) {
+            throw new HttpsError(
+                "permission-denied",
+                "Servicio no pertenece al mensajero.",
+            );
+          }
+          const {tieneServicioActivo} = require("./capacidad_mensajeros");
+          if (!tieneServicioActivo(mensajero, servicioId)) {
+            throw new HttpsError(
+                "failed-precondition",
+                "Servicio no activo para este mensajero.",
+            );
+          }
+          combosServiciosV2.exigirDemo(solicitud, db);
+          combosServiciosV2.validarProgreso(solicitud);
+          const avance = combosServiciosV2.avanzar(solicitud, datos,
+              FieldValue.serverTimestamp());
+          if (avance.repetida) {
+            return {exitoso: true, repetida: true, orden: avance.orden,
+              estado: solicitud.estado, entregaActual: solicitud.entregaActual};
+          }
+          if (solicitud.estado !== "en_camino" ||
+              datos.ordenEntrega !== solicitud.entregaActual) {
+            throw new HttpsError(
+                "failed-precondition",
+                "La parada actual ha cambiado.",
+            );
+          }
+          const tipo = "entrega_" + datos.ordenEntrega;
+          const evidenciaRef = db
+              .collection("evidencias_servicios")
+              .doc(servicioId)
+              .collection("fotografias").doc(tipo);
+          const evidenciaSnap = await transaction.get(evidenciaRef);
+          if (!evidenciaSnap.exists) {
+            throw new HttpsError(
+                "failed-precondition",
+                "Falta la fotografia de esta entrega.",
+            );
+          }
+          const evidencia = evidenciaSnap.data();
+          const motorEvidencias = require("./evidencias_servicios");
+          if (evidencia.version !== 1 || evidencia.estado !== "almacenada" ||
+              evidencia.servicioId !== servicioId || evidencia.tipo !== tipo ||
+              evidencia.mensajeroId !== uid ||
+              evidencia.contentType !== "image/jpeg" ||
+              !/^[a-f0-9]{64}$/.test(evidencia.sha256 || "") ||
+              !/^[a-f0-9]{64}$/.test(evidencia.sha256Original || "") ||
+              typeof evidencia.generacion !== "string" ||
+              !/^[0-9]+$/.test(evidencia.generacion) ||
+              !Number.isSafeInteger(evidencia.tamano) ||
+              evidencia.tamano <= 0 ||
+              evidencia.tamano > motorEvidencias.MAX_RESULTADO ||
+              !Number.isSafeInteger(evidencia.ancho) ||
+              !Number.isSafeInteger(evidencia.alto) ||
+              evidencia.ancho <= 0 || evidencia.alto <= 0 ||
+              evidencia.ancho > motorEvidencias.MAX_LADO ||
+              evidencia.alto > motorEvidencias.MAX_LADO ||
+              evidencia.rutaPrivada !==
+                motorEvidencias.rutaPrivada(
+                    servicioId, tipo, evidencia.sha256,
+                ) ||
+              typeof evidencia.fechaAlmacenamiento?.toMillis !== "function") {
+            throw new HttpsError(
+                "data-loss",
+                "Fotografia de entrega inconsistente.",
+            );
+          }
+          const proteccion = require("./proteccion_estados_evidencias");
+          const solicitudSiguiente = {...solicitud, ...avance.campos,
+            estado: avance.final ? "entregado" : "en_camino"};
+          if (avance.final) {
+            await proteccion.exigirEvidenciasCombo({
+              db, transaction, servicioId, solicitud: solicitudSiguiente,
+            });
+            if (solicitud.metodoPago === "billetera") {
+              await pagosClientesStudio70.cerrar(transaction, {
+                servicioId,
+                solicitud: solicitudSiguiente,
+                nuevoEstado: "entregado",
+              });
+            }
+          } else {
+            await proteccion.exigirEvidencias({
+              db, transaction, servicioId, solicitud, nuevoEstado: "en_camino",
+            });
+          }
+          const actualizacion = {
+            ...avance.campos,
+            estado: solicitudSiguiente.estado,
+            ultimaActualizacion: FieldValue.serverTimestamp(),
+            ultimaEntregaCompletada: datos.ordenEntrega,
+          };
+          if (avance.final) {
+            actualizacion.fechaEntrega =
+              FieldValue.serverTimestamp();
+          }
+          transaction.update(servicioRef, actualizacion);
+          transaction.update(rastreoRef, {
+            estado: solicitudSiguiente.estado,
+            destino: solicitudSiguiente.destino,
+            direccionEntrega: solicitudSiguiente.direccionEntrega,
+            municipioEntrega: solicitudSiguiente.municipioEntrega,
+            barrioEntrega: solicitudSiguiente.barrioEntrega,
+            entregaActual: solicitudSiguiente.entregaActual,
+            entregasCompletadas: solicitudSiguiente.entregasCompletadas,
+            ultimaActualizacion: FieldValue.serverTimestamp(),
+          });
+          if (avance.final) {
+            const {retirarServicioActivo, camposServiciosActivos} =
+              require("./capacidad_mensajeros");
+            const activos = retirarServicioActivo(mensajero, servicioId);
+            transaction.update(mensajeroRef, {
+              disponible: mensajero.activo === true &&
+                (mensajero.disponible === true ||
+                  mensajero.serviciosActivosIds === undefined),
+              ...camposServiciosActivos(activos),
+              ...require("./autorizacion_gps_multiservicio")
+                  .camposAutorizacionGps(
+                      mensajero, activos, servicioId, solicitud.usuarioId),
+              ultimaActualizacion: FieldValue.serverTimestamp(),
+            });
+          }
+          return {exitoso: true, repetida: false, orden: avance.orden,
+            final: avance.final, estado: solicitudSiguiente.estado,
+            entregaActual: solicitudSiguiente.entregaActual,
+            entregasCompletadas: solicitudSiguiente.entregasCompletadas};
+        });
+      } catch (error) {
+        if (error instanceof HttpsError) throw error;
+        logger.error("Error al completar entrega combo", {tipo: error.name});
+        throw new HttpsError(
+            "internal",
+            "No fue posible completar la entrega.",
+        );
+      }
+    },
+);
+
 /* EDITAR DATOS DEL MENSAJERO */
 
 exports.editarMensajero = onCallProtegidaStudio70(
@@ -2430,55 +3061,76 @@ exports.cambiarEstadoServicioAdmin = onCallProtegidaStudio70(
                 }
               }
 
+              // STUDIO70_ESTADOS_EVIDENCIAS_V1
+              await require("./proteccion_estados_evidencias").
+                  exigirEvidencias({
+                    db,
+                    transaction,
+                    servicioId,
+                    solicitud,
+                    nuevoEstado,
+                  });
+
+              if (solicitud.metodoPago === "billetera") {
+                if (nuevoEstado === "cancelado" ||
+                    nuevoEstado === "entregado") {
+                  await pagosClientesStudio70.cerrar(transaction, {
+                    servicioId,
+                    solicitud,
+                    nuevoEstado,
+                  });
+                }
+              } else {
               // DEVOLVER SOLO COMISIONES REALMENTE COBRADAS
-              if (estadoActual === "asignado" &&
+                if (estadoActual === "asignado" &&
                   nuevoEstado === "cancelado") {
-                const movimientos = db.collection("movimientos_billetera");
-                const cobroRef = movimientos.doc("comision_" + servicioId);
-                const devolucionRef = movimientos.doc(
-                    "devolucion_" + servicioId,
-                );
-                const cobro = await transaction.get(cobroRef);
-                if (cobro.exists) {
-                  const d = cobro.data();
-                  const walletRef = db.collection(
-                      "billeteras_mensajeros",
-                  ).doc(solicitud.mensajeroId);
-                  const wallet = await transaction.get(walletRef);
-                  const devolucion = await transaction.get(devolucionRef);
-                  if (!wallet.exists || devolucion.exists ||
+                  const movimientos = db.collection("movimientos_billetera");
+                  const cobroRef = movimientos.doc("comision_" + servicioId);
+                  const devolucionRef = movimientos.doc(
+                      "devolucion_" + servicioId,
+                  );
+                  const cobro = await transaction.get(cobroRef);
+                  if (cobro.exists) {
+                    const d = cobro.data();
+                    const walletRef = db.collection(
+                        "billeteras_mensajeros",
+                    ).doc(solicitud.mensajeroId);
+                    const wallet = await transaction.get(walletRef);
+                    const devolucion = await transaction.get(devolucionRef);
+                    if (!wallet.exists || devolucion.exists ||
                       d.mensajeroId !== solicitud.mensajeroId ||
                       d.servicioId !== servicioId || d.tipo !== "comision" ||
                       d.monto !== solicitud.comisionEmpresa) {
-                    throw new HttpsError(
-                        "failed-precondition",
-                        "Movimiento financiero inconsistente.",
-                    );
-                  }
-                  const {acreditar, validarComision} =
+                      throw new HttpsError(
+                          "failed-precondition",
+                          "Movimiento financiero inconsistente.",
+                      );
+                    }
+                    const {acreditar, validarComision} =
                     require("./billetera_mensajeros");
-                  let saldo;
-                  try {
-                    validarComision(solicitud.precioTotal, d.monto);
-                    saldo = acreditar(wallet.data().saldo, d.monto);
-                  } catch (_) {
-                    throw new HttpsError(
-                        "failed-precondition",
-                        "Saldo o comision inconsistente.",
-                    );
+                    let saldo;
+                    try {
+                      validarComision(solicitud.precioTotal, d.monto);
+                      saldo = acreditar(wallet.data().saldo, d.monto);
+                    } catch (_) {
+                      throw new HttpsError(
+                          "failed-precondition",
+                          "Saldo o comision inconsistente.",
+                      );
+                    }
+                    transaction.update(walletRef, {
+                      saldo,
+                      ultimaActualizacion: FieldValue.serverTimestamp(),
+                    });
+                    transaction.create(devolucionRef, {
+                      mensajeroId: solicitud.mensajeroId,
+                      servicioId,
+                      tipo: "devolucion",
+                      monto: d.monto,
+                      saldoPosterior: saldo,
+                      fecha: FieldValue.serverTimestamp(),
+                    });
                   }
-                  transaction.update(walletRef, {
-                    saldo,
-                    ultimaActualizacion: FieldValue.serverTimestamp(),
-                  });
-                  transaction.create(devolucionRef, {
-                    mensajeroId: solicitud.mensajeroId,
-                    servicioId,
-                    tipo: "devolucion",
-                    monto: d.monto,
-                    saldoPosterior: saldo,
-                    fecha: FieldValue.serverTimestamp(),
-                  });
                 }
               }
 
@@ -2716,7 +3368,7 @@ exports.buscarDirecciones = onCallProtegidaStudio70(
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                ...(await obtenerCabecerasGoogle()),
+                ...(await obtenerCabecerasPlaces()),
                 "X-Goog-FieldMask":
               "suggestions.placePrediction.placeId," +
               "suggestions.placePrediction.text.text",
@@ -3755,4 +4407,449 @@ exports.consultarMensajeroDelEnvio = onCallProtegidaStudio70(
           getApp(), db, request,
       );
     },
+);
+
+
+// STUDIO70_ADMIN_CLIENTES_V1
+
+exports.consultarClientesAdmin = onCallProtegidaStudio70(
+    {
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    async (request) => {
+      if (
+        !request.auth ||
+        request.auth.uid !== "0kNQGzNnWnSGykVKbHrvgGTA1KR2" ||
+        request.auth.token.firebase?.sign_in_provider !== "password"
+      ) {
+        throw new HttpsError(
+            "permission-denied",
+            "Acceso administrativo requerido.",
+        );
+      }
+
+      const datos = request.data;
+
+      if (
+        !datos ||
+        typeof datos !== "object" ||
+        Array.isArray(datos) ||
+        Object.keys(datos).some((k) => k !== "cursor")
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Consulta invalida.",
+        );
+      }
+
+      const cursor = datos.cursor;
+
+      if (
+        cursor !== undefined &&
+        cursor !== null &&
+        (
+          typeof cursor !== "string" ||
+          !/^[A-Za-z0-9_-]{1,128}$/.test(cursor)
+        )
+      ) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Cursor invalido.",
+        );
+      }
+
+      const {FieldPath} = require("firebase-admin/firestore");
+
+      let consulta = db.collection("clientes")
+          .orderBy(FieldPath.documentId())
+          .limit(51);
+
+      if (cursor) {
+        consulta = consulta.startAfter(cursor);
+      }
+
+      const resultado = await consulta.get();
+      const documentos = resultado.docs.slice(0, 50);
+
+      const textoSeguro = (valor, limite) =>
+        typeof valor === "string" ? valor.slice(0, limite) : "";
+
+      const clientes = documentos.map((doc) => {
+        const d = doc.data();
+
+        return {
+          uid: doc.id,
+          nombre: textoSeguro(d.nombre, 100),
+          telefono: textoSeguro(d.telefono, 30),
+          correo: textoSeguro(d.correo, 254),
+          activo: d.activo === true,
+          fechaCreacion: typeof d.fechaCreacion?.toMillis ===
+            "function" ? d.fechaCreacion.toMillis() : null,
+        };
+      });
+
+      return {
+        clientes,
+        siguienteCursor: resultado.size > 50 ?
+          documentos[documentos.length - 1].id : null,
+      };
+    },
+);
+
+
+// STUDIO70_BILLETERA_PRIVADA_CLIENTES_V1
+
+const operacionesBilleteraClientes =
+    require("./operaciones_billetera_clientes");
+
+exports.inicializarBilleteraCliente = onCallProtegidaStudio70(
+    {
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    operacionesBilleteraClientes
+        .crearInicializacionBilleteraCliente(db, getAuth(getApp())),
+);
+
+exports.consultarBilleteraCliente = onCallProtegidaStudio70(
+    {
+      timeoutSeconds: 30,
+      memory: "256MiB",
+      maxInstances: 3,
+      concurrency: 10,
+    },
+    operacionesBilleteraClientes
+        .crearConsultaBilleteraCliente(db, getAuth(getApp())),
+);
+
+// FIN STUDIO70_BILLETERA_PRIVADA_CLIENTES_V1
+
+
+// STUDIO70_RECARGAS_CLIENTES_V1
+
+const recargasClientesV1 =
+    require("./recargas_clientes")
+        .crearOperacionesRecargasClientes(
+            db, getAuth(getApp()),
+        );
+
+const opcionesRecargasClientesV1 = {
+  timeoutSeconds: 30,
+  memory: "256MiB",
+  maxInstances: 3,
+  concurrency: 10,
+};
+
+exports.solicitarRecargaCliente =
+    onCallProtegidaStudio70(
+        opcionesRecargasClientesV1,
+        recargasClientesV1.solicitar,
+    );
+
+exports.aprobarRecargaCliente =
+    onCallProtegidaStudio70(
+        opcionesRecargasClientesV1,
+        recargasClientesV1.aprobar,
+    );
+
+exports.consultarRecargasCliente =
+    onCallProtegidaStudio70(
+        opcionesRecargasClientesV1,
+        recargasClientesV1.consultar,
+    );
+
+exports.consultarRecargasClientesAdmin =
+    onCallProtegidaStudio70(
+        opcionesRecargasClientesV1,
+        recargasClientesV1.consultarAdmin,
+    );
+
+// FIN STUDIO70_RECARGAS_CLIENTES_V1
+
+
+// STUDIO70_ADMIN_BONOS_CLIENTES_V1
+const adminBonosClientesV1 = require("./admin_bonos_clientes");
+
+exports.consultarBonosClientesAdmin =
+    onCallProtegidaStudio70(adminBonosClientesV1.consultar);
+
+exports.actualizarBonosClientesAdmin =
+    onCallProtegidaStudio70(adminBonosClientesV1.actualizar);
+
+exports.consultarBonosAsignadosAdmin =
+    onCallProtegidaStudio70(adminBonosClientesV1.consultarAsignados);
+
+
+// STUDIO70_EXPORT_HISTORIAL_CLIENTES_V1
+
+exports.consultarMovimientosCliente =
+    onCallProtegidaStudio70(
+        require("./operaciones_billetera_clientes")
+            .crearConsultaMovimientosCliente(
+                require("firebase-admin/firestore").getFirestore(
+                    require("firebase-admin/app").getApp(),
+                ),
+                require("firebase-admin/auth").getAuth(
+                    require("firebase-admin/app").getApp(),
+                ),
+            ),
+    );
+
+// STUDIO70_CONSULTA_GANANCIAS_MENSAJERO_V1
+exports.consultarGananciasMensajero = onCallProtegidaStudio70(
+    require("./consultas_ganancias_mensajeros")
+        .consultarGananciasMensajero,
+);
+
+// STUDIO70_CALLABLES_RETIROS_LOCAL_V1
+const operacionesRetirosGananciasV1 =
+    require("./operaciones_retiros_ganancias");
+
+exports.solicitarRetiroGanancias = onCallProtegidaStudio70(
+    operacionesRetirosGananciasV1.solicitarRetiroGanancias,
+);
+
+exports.pagarRetiroGananciasAdmin = onCallProtegidaStudio70(
+    operacionesRetirosGananciasV1.pagarRetiroGananciasAdmin,
+);
+
+exports.rechazarRetiroGananciasAdmin = onCallProtegidaStudio70(
+    operacionesRetirosGananciasV1.rechazarRetiroGananciasAdmin,
+);
+
+exports.consultarRetirosGanancias = onCallProtegidaStudio70(
+    operacionesRetirosGananciasV1.consultarRetirosGanancias,
+);
+
+exports.consultarRetirosGananciasAdmin = onCallProtegidaStudio70(
+    operacionesRetirosGananciasV1.consultarRetirosGananciasAdmin,
+);
+
+// STUDIO70_BLOQUEO_TRANSFERENCIAS_LOCAL_V1
+exports.iniciarTransferenciaRetiroAdmin = onCallProtegidaStudio70(
+    operacionesRetirosGananciasV1.iniciarTransferenciaRetiroAdmin,
+);
+
+
+// STUDIO70_EVIDENCIAS_CALLABLE_V1
+// Integracion exclusiva del entorno DEMO.
+
+exports.subirEvidenciaServicio = onCallProtegidaStudio70(
+    {
+      timeoutSeconds: 60,
+      memory: "512MiB",
+      maxInstances: 2,
+      concurrency: 2,
+    },
+    async (request) => {
+      const {
+        HttpsError: ErrorEvidencia,
+      } = require("firebase-functions/v2/https");
+
+      if (!request.auth || !request.auth.uid) {
+        throw new ErrorEvidencia(
+            "unauthenticated",
+            "Debes iniciar sesion.",
+        );
+      }
+
+      const token = request.auth.token;
+
+      if (
+        !token ||
+        token.firebase?.sign_in_provider !== "password"
+      ) {
+        throw new ErrorEvidencia(
+            "permission-denied",
+            "Sesion de mensajero requerida.",
+        );
+      }
+
+      const {
+        getApp,
+      } = require("firebase-admin/app");
+
+      const {
+        getAuth,
+      } = require("firebase-admin/auth");
+
+      const {
+        getFirestore,
+      } = require("firebase-admin/firestore");
+
+      const {
+        getStorage,
+      } = require("firebase-admin/storage");
+
+      const {
+        almacenarEvidencia,
+      } = require("./almacenamiento_evidencias");
+
+      const appEvidencias = getApp();
+
+
+      const uid = request.auth.uid;
+
+      let usuario;
+
+      try {
+        usuario = await getAuth(appEvidencias)
+            .getUser(uid);
+      } catch {
+        throw new ErrorEvidencia(
+            "permission-denied",
+            "Cuenta no disponible.",
+        );
+      }
+
+      if (usuario.disabled) {
+        throw new ErrorEvidencia(
+            "permission-denied",
+            "Cuenta suspendida.",
+        );
+      }
+
+      const autenticacion = Number(token.auth_time);
+      const revocacion = Date.parse(
+          usuario.tokensValidAfterTime,
+      );
+
+      if (
+        !Number.isFinite(autenticacion) ||
+        !Number.isFinite(revocacion) ||
+        autenticacion * 1000 < revocacion
+      ) {
+        throw new ErrorEvidencia(
+            "unauthenticated",
+            "Debes renovar tu sesion.",
+        );
+      }
+
+      const dbEvidencias = getFirestore(appEvidencias);
+
+      const autorizacionDocumental = verificarEntornoDocumentalOperativo(
+          appEvidencias, dbEvidencias);
+      const bucketEvidencias = getStorage(appEvidencias)
+          .bucket(autorizacionDocumental.bucket);
+
+      return almacenarEvidencia({
+        app: appEvidencias,
+        db: dbEvidencias,
+        bucket: bucketEvidencias,
+        uid,
+        datos: request.data,
+      });
+    },
+);
+
+
+// STUDIO70_CONSULTA_EVIDENCIAS_V1
+
+exports.consultarEvidenciaServicio = onCallProtegidaStudio70(
+    {
+      timeoutSeconds: 45,
+      memory: "256MiB",
+      maxInstances: 2,
+      concurrency: 4,
+    },
+    async (request) => {
+      const {getApp} = require("firebase-admin/app");
+      const {getAuth} = require("firebase-admin/auth");
+      const {getFirestore} = require("firebase-admin/firestore");
+      const {getStorage} = require("firebase-admin/storage");
+      const {
+        consultarEvidencia,
+      } = require("./consulta_evidencias_servicios");
+
+      const app = getApp();
+
+      const dbEvidencias = getFirestore(app);
+      const autorizacionDocumental = verificarEntornoDocumentalOperativo(
+          app, dbEvidencias);
+      return consultarEvidencia({
+        app,
+        db: dbEvidencias,
+        auth: getAuth(app),
+        bucket: getStorage(app).bucket(autorizacionDocumental.bucket),
+        request,
+      });
+    },
+);
+
+
+// STUDIO 70 - CHAT, MODERACION Y CALIFICACIONES V1
+// Integracion comercial protegida.
+
+const operacionesChatStudio70 =
+  require("./chat_servicios_v1").crearOperacionesChat(db, {
+    HttpsError,
+    serverTimestamp: () => FieldValue.serverTimestamp(),
+    verificarEntorno: verificarFuncionesOperativas,
+  });
+
+const moderacionChatStudio70 =
+  require("./chat_moderacion_v1").crearModeracionChat(db, {
+    HttpsError,
+    verificarEntorno: verificarFuncionesOperativas,
+    adminUid: "0kNQGzNnWnSGykVKbHrvgGTA1KR2",
+    serverTimestamp: () => FieldValue.serverTimestamp(),
+    documentId: FieldPath.documentId(),
+  });
+
+const calificacionesStudio70 =
+  require("./calificaciones_v1").crearCalificaciones(db, {
+    HttpsError,
+    verificarEntorno: verificarFuncionesOperativas,
+    serverTimestamp: () => FieldValue.serverTimestamp(),
+  });
+
+// CHAT DE SERVICIOS
+
+exports.consultarEstadoChatServicio = onCallProtegidaStudio70(
+    (request) => operacionesChatStudio70.consultarEstado(request),
+);
+
+exports.aceptarNormasChatServicio = onCallProtegidaStudio70(
+    (request) => operacionesChatStudio70.aceptarNormas(request),
+);
+
+exports.enviarMensajeChatServicio = onCallProtegidaStudio70(
+    (request) => operacionesChatStudio70.enviar(request),
+);
+
+exports.bloquearParticipanteChatServicio = onCallProtegidaStudio70(
+    (request) => operacionesChatStudio70.bloquear(request),
+);
+
+exports.reportarMensajeChatServicio = onCallProtegidaStudio70(
+    (request) => operacionesChatStudio70.reportar(request),
+);
+
+// MODERACION ADMINISTRATIVA
+
+exports.listarReportesChatAdmin = onCallProtegidaStudio70(
+    (request) => moderacionChatStudio70.listar(request),
+);
+
+exports.consultarReporteChatAdmin = onCallProtegidaStudio70(
+    (request) => moderacionChatStudio70.consultar(request),
+);
+
+exports.resolverReporteChatAdmin = onCallProtegidaStudio70(
+    (request) => moderacionChatStudio70.resolver(request),
+);
+
+// CALIFICACIONES DE SERVICIOS
+
+exports.calificarServicio = onCallProtegidaStudio70(
+    (request) => calificacionesStudio70.guardar(request),
+);
+
+exports.consultarCalificacionServicio = onCallProtegidaStudio70(
+    (request) => calificacionesStudio70.consultar(request),
 );

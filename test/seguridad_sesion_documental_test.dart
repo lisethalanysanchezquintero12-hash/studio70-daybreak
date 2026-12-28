@@ -265,14 +265,14 @@ void main() {
         apiKey: 'clave-simulada',
         appId: 'app-simulada-local',
         messagingSenderId: '123456',
-        projectId: 'demo-studio70-restauracion',
+        projectId: 'demo-studio70-mejoras',
       ),
     );
 
     FirebaseConexiones.configurar(app);
 
     expect(const bool.fromEnvironment('USE_EMULATORS'), isTrue);
-    expect(app.options.projectId, 'demo-studio70-restauracion');
+    expect(app.options.projectId, 'demo-studio70-mejoras');
     expect(FirebaseConexiones.entornoDocumentalLocal, isTrue);
     expect(FirebaseConexiones.documentacionHabilitada, isTrue);
     expect(
@@ -336,7 +336,7 @@ void main() {
               apiKey: 'clave-simulada',
               appId: 'app-simulada-pantalla',
               messagingSenderId: '123456',
-              projectId: 'demo-studio70-restauracion',
+              projectId: 'demo-studio70-mejoras',
             ),
           );
         });
@@ -406,7 +406,7 @@ void main() {
               apiKey: 'clave-simulada',
               appId: 'app-simulada-anonima',
               messagingSenderId: '123456',
-              projectId: 'demo-studio70-restauracion',
+              projectId: 'demo-studio70-mejoras',
             ),
           );
         });
@@ -530,7 +530,7 @@ void main() {
               apiKey: 'clave-simulada',
               appId: 'app-simulada-valida',
               messagingSenderId: '123456',
-              projectId: 'demo-studio70-restauracion',
+              projectId: 'demo-studio70-mejoras',
             ),
           );
         });
@@ -676,7 +676,7 @@ void main() {
               apiKey: 'clave-simulada',
               appId: 'app-simulada-cambio-usuario',
               messagingSenderId: '123456',
-              projectId: 'demo-studio70-restauracion',
+              projectId: 'demo-studio70-mejoras',
             ),
           );
         });
@@ -888,7 +888,7 @@ void main() {
               apiKey: 'clave-simulada',
               appId: 'app-simulada-cierre-sesion',
               messagingSenderId: '123456',
-              projectId: 'demo-studio70-restauracion',
+              projectId: 'demo-studio70-mejoras',
             ),
           );
         });
@@ -1095,7 +1095,7 @@ void main() {
               apiKey: 'clave-simulada',
               appId: 'app-simulada-regreso-original',
               messagingSenderId: '123456',
-              projectId: 'demo-studio70-restauracion',
+              projectId: 'demo-studio70-mejoras',
             ),
           );
         });
@@ -1343,7 +1343,7 @@ void main() {
               apiKey: 'clave-simulada',
               appId: 'app-simulada-documento-control',
               messagingSenderId: '123456',
-              projectId: 'demo-studio70-restauracion',
+              projectId: 'demo-studio70-mejoras',
             ),
           );
         });
@@ -1490,7 +1490,7 @@ void main() {
               apiKey: 'clave-simulada',
               appId: 'app-simulada-documento-tardio',
               messagingSenderId: '123456',
-              projectId: 'demo-studio70-restauracion',
+              projectId: 'demo-studio70-mejoras',
             ),
           );
         });
@@ -1712,7 +1712,7 @@ void main() {
               apiKey: 'clave-simulada',
               appId: 'app-simulada-error-autenticacion',
               messagingSenderId: '123456',
-              projectId: 'demo-studio70-restauracion',
+              projectId: 'demo-studio70-mejoras',
             ),
           );
         });
@@ -1928,7 +1928,7 @@ void main() {
               apiKey: 'clave-simulada',
               appId: 'app-simulada-cierre-pantalla',
               messagingSenderId: '123456',
-              projectId: 'demo-studio70-restauracion',
+              projectId: 'demo-studio70-mejoras',
             ),
           );
         });
@@ -2232,7 +2232,7 @@ void main() {
           apiKey: 'demo-api-key',
           appId: '1:123:web:studio70',
           messagingSenderId: '123',
-          projectId: 'demo-studio70-restauracion',
+          projectId: 'demo-studio70-mejoras',
         ),
       ));
 
@@ -2375,7 +2375,7 @@ void main() {
           apiKey: 'demo-api-key',
           appId: '1:123:web:studio70',
           messagingSenderId: '123',
-          projectId: 'demo-studio70-restauracion',
+          projectId: 'demo-studio70-mejoras',
         ),
       ));
 
@@ -2541,7 +2541,7 @@ void main() {
           apiKey: 'demo-api-key',
           appId: '1:123:web:studio70',
           messagingSenderId: '123',
-          projectId: 'demo-studio70-restauracion',
+          projectId: 'demo-studio70-mejoras',
         ),
       ));
 
@@ -2740,7 +2740,7 @@ void main() {
           apiKey: 'demo-api-key',
           appId: '1:123:web:studio70',
           messagingSenderId: '123',
-          projectId: 'demo-studio70-restauracion',
+          projectId: 'demo-studio70-mejoras',
         ),
       ));
 
@@ -2953,7 +2953,7 @@ void main() {
           apiKey: 'demo-api-key',
           appId: '1:123:web:studio70',
           messagingSenderId: '123',
-          projectId: 'demo-studio70-restauracion',
+          projectId: 'demo-studio70-mejoras',
         ),
       ));
 
@@ -3223,7 +3223,7 @@ void main() {
           apiKey: 'demo-api-key',
           appId: '1:123:web:studio70',
           messagingSenderId: '123',
-          projectId: 'demo-studio70-restauracion',
+          projectId: 'demo-studio70-mejoras',
         ),
       ));
 

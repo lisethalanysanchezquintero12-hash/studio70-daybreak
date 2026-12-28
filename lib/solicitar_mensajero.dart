@@ -299,6 +299,186 @@ class _SolicitarMensajeroState extends State<SolicitarMensajero> {
     );
   }
 
+  // STUDIO70_SELECTOR_PAGO_ANDROID_V1
+
+  static const bool _pagosEntornoLocal = bool.fromEnvironment(
+    'USE_EMULATORS',
+    defaultValue: false,
+  );
+
+  String? _cotizacionPagoPendiente;
+  String? _uidPagoPendiente;
+  String? _metodoPagoPendiente;
+
+  Future<String?> _seleccionarMetodoPago(String cotizacionId) async {
+    if (!_pagosEntornoLocal) return 'efectivo';
+
+    final usuario = FirebaseConexiones.auth.currentUser;
+    final uid = usuario?.uid;
+
+    if (uid == null || uid.isEmpty) {
+      throw StateError('Sesion no disponible.');
+    }
+
+    if (_cotizacionPagoPendiente == cotizacionId) {
+      if (_uidPagoPendiente != uid) {
+        throw StateError('La sesion del pago ha cambiado.');
+      }
+
+      return _metodoPagoPendiente;
+    }
+
+    final precio = _cotizacion?['precioTotal'];
+
+    if (precio is! num ||
+        !precio.isFinite ||
+        precio <= 0 ||
+        precio != precio.roundToDouble()) {
+      throw StateError('Precio de cotizacion inconsistente.');
+    }
+
+    int? saldoDisponible;
+    int? saldoPromocional;
+    int? saldoRecargas;
+
+    if (usuario != null && !usuario.isAnonymous) {
+      try {
+        await usuario.reload();
+
+        final actual = FirebaseConexiones.auth.currentUser;
+
+        if (actual?.uid == uid && actual?.emailVerified == true) {
+          await actual!.getIdToken(true);
+
+          final respuesta = await FirebaseConexiones.funciones
+              .httpsCallable('consultarBilleteraCliente')
+              .call(<String, dynamic>{});
+
+          final datos = Map<String, dynamic>.from(respuesta.data as Map);
+
+          final billetera = datos['billetera'];
+
+          if (datos['exitoso'] == true &&
+              datos['existe'] == true &&
+              billetera is Map) {
+            final disponible = billetera['saldoDisponible'];
+            final promocional = billetera['saldoPromocional'];
+            final recargas = billetera['saldoRecargas'];
+
+            if (disponible is int &&
+                promocional is int &&
+                recargas is int &&
+                disponible >= 0 &&
+                promocional >= 0 &&
+                recargas >= 0 &&
+                disponible == promocional + recargas) {
+              saldoDisponible = disponible;
+              saldoPromocional = promocional;
+              saldoRecargas = recargas;
+            }
+          }
+        }
+      } catch (_) {
+        saldoDisponible = null;
+        saldoPromocional = null;
+        saldoRecargas = null;
+      }
+    }
+
+    if (!mounted) return null;
+
+    if (FirebaseConexiones.auth.currentUser?.uid != uid ||
+        _cotizacion?['cotizacionId'] != cotizacionId) {
+      throw StateError('La cotizacion o la sesion ha cambiado.');
+    }
+
+    final puedePagar = saldoDisponible != null && saldoDisponible >= precio;
+
+    final metodo = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Metodo de pago'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Valor del servicio'),
+              Text(
+                _formatoPesos(precio),
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const Divider(),
+              ElevatedButton.icon(
+                onPressed: () => Navigator.of(dialogContext).pop('efectivo'),
+                icon: const Icon(Icons.payments_outlined),
+                label: const Text('PAGAR EN EFECTIVO'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.amber,
+                  foregroundColor: Colors.black,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Mi billetera',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              if (saldoDisponible != null) ...[
+                Text('Disponible: ${_formatoPesos(saldoDisponible)}'),
+                Text('Bono: ${_formatoPesos(saldoPromocional!)}'),
+                Text('Recargas: ${_formatoPesos(saldoRecargas!)}'),
+              ] else
+                const Text('Billetera no disponible. Verifica tu cuenta.'),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: puedePagar
+                    ? () => Navigator.of(dialogContext).pop('billetera')
+                    : null,
+                icon: const Icon(Icons.account_balance_wallet),
+                label: const Text('PAGAR CON BILLETERA'),
+              ),
+              if (saldoDisponible != null && !puedePagar)
+                const Text('Saldo insuficiente.'),
+              const SizedBox(height: 8),
+              const Text(
+                'El servidor verifica el saldo y las condiciones '
+                'del bono antes de confirmar el servicio.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted || metodo == null) return null;
+
+    if (FirebaseConexiones.auth.currentUser?.uid != uid ||
+        _cotizacion?['cotizacionId'] != cotizacionId) {
+      throw StateError('La cotizacion o la sesion ha cambiado.');
+    }
+
+    if (metodo != 'efectivo' && metodo != 'billetera') {
+      throw StateError('Metodo de pago incorrecto.');
+    }
+
+    _cotizacionPagoPendiente = cotizacionId;
+    _uidPagoPendiente = uid;
+    _metodoPagoPendiente = metodo;
+
+    return metodo;
+  }
+
   // CONFIRMACION REAL DEL SERVICIO
 
   Future<void> _confirmarServicio() async {
@@ -329,12 +509,26 @@ class _SolicitarMensajeroState extends State<SolicitarMensajero> {
     });
 
     try {
+      final metodoPago = await _seleccionarMetodoPago(id);
+
+      if (!mounted || metodoPago == null) return;
+
+      if (_cotizacion?['cotizacionId'] != id) {
+        throw StateError('Debes cotizar nuevamente.');
+      }
+
+      if (_pagosEntornoLocal &&
+          FirebaseConexiones.auth.currentUser?.uid != _uidPagoPendiente) {
+        throw StateError('La sesion del pago ha cambiado.');
+      }
+
       final funcion = FirebaseConexiones.funciones.httpsCallable(
         'confirmarServicio',
       );
 
       final respuesta = await funcion.call({
         'cotizacionId': id,
+        if (_pagosEntornoLocal) 'metodoPago': metodoPago,
         'nombre': _nombreController.text.trim(),
         'telefono': _telefonoController.text.trim(),
         'descripcion': _descripcionController.text.trim(),

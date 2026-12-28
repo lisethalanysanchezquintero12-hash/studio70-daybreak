@@ -5,8 +5,10 @@ globalThis.fetch = async () => {
 
 // EVITAR CONEXIONES A FIREBASE AUTH REAL
 process.env.FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:65534";
+process.env.STORAGE_EMULATOR_HOST = "http://127.0.0.1:15003";
+process.env.FIREBASE_STORAGE_EMULATOR_HOST = "127.0.0.1:15003";
 
-if (process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8281") {
+if (process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:15001") {
   throw new Error("Solo se permite el emulador aislado del puerto 8281.");
 }
 
@@ -27,10 +29,10 @@ if (!/^(localhost|127\.0\.0\.1):\d+$/.test(
   throw new Error("Solo se permite un emulador local.");
 }
 
-process.env.GCLOUD_PROJECT = "demo-studio70-restauracion";
-process.env.GOOGLE_CLOUD_PROJECT = "demo-studio70-restauracion";
+process.env.GCLOUD_PROJECT = "demo-studio70-mejoras";
+process.env.GOOGLE_CLOUD_PROJECT = "demo-studio70-mejoras";
 process.env.FIREBASE_CONFIG = JSON.stringify({
-  projectId: "demo-studio70-restauracion",
+  projectId: "demo-studio70-mejoras",
 });
 
 const funciones = require("./index.js");
@@ -40,6 +42,9 @@ const {
 } = require("firebase-admin/firestore");
 const {getApp, deleteApp} = require("firebase-admin/app");
 const {randomUUID} = require("node:crypto");
+const {getStorage} = require("firebase-admin/storage");
+const sharp = require("sharp");
+const {almacenarEvidencia} = require("./almacenamiento_evidencias");
 
 const db = getFirestore();
 const prefijo = randomUUID();
@@ -59,6 +64,93 @@ function referencia(coleccion, id) {
   return ref;
 }
 
+const appEvidencias = getApp();
+const bucketEvidencias = getStorage(appEvidencias)
+    .bucket("demo-studio70-mejoras.appspot.com");
+
+const objetosEvidencias = [];
+let secuenciaImagen = 0;
+
+/**
+ * Almacena una fotografia JPEG en Storage DEMO.
+ * @param {string} servicioId Identificador del servicio.
+ * @param {string} uid Identificador del mensajero.
+ * @param {string} tipo Tipo de evidencia.
+ */
+async function prepararEvidenciaFinanciera(servicioId, uid, tipo) {
+  assert.equal(
+      process.env.STORAGE_EMULATOR_HOST,
+      "http://127.0.0.1:15003",
+  );
+
+  assert.equal(
+      process.env.FIREBASE_STORAGE_EMULATOR_HOST,
+      "127.0.0.1:15003",
+  );
+
+  const tono = (secuenciaImagen * 37 + 61) % 255;
+  secuenciaImagen++;
+
+  const bytes = await sharp({
+    create: {
+      width: 640,
+      height: 480,
+      channels: 3,
+      background: {
+        r: tono,
+        g: (tono + 71) % 255,
+        b: (tono + 149) % 255,
+      },
+    },
+  }).jpeg({quality: 90}).toBuffer();
+
+  const resultado = await almacenarEvidencia({
+    app: appEvidencias,
+    db,
+    bucket: bucketEvidencias,
+    uid,
+    datos: {
+      servicioId,
+      tipo,
+      contenidoBase64: bytes.toString("base64"),
+    },
+  });
+
+  const evidenciaRef = db.collection("evidencias_servicios")
+      .doc(servicioId)
+      .collection("fotografias")
+      .doc(tipo);
+
+  const snapshot = await evidenciaRef.get();
+
+  assert.equal(snapshot.exists, true);
+  assert.equal(snapshot.data().estado, "almacenada");
+  assert.equal(snapshot.data().mensajeroId, uid);
+  assert.equal(snapshot.data().tipo, tipo);
+  assert.equal(snapshot.data().servicioId, servicioId);
+  assert.match(snapshot.data().sha256, /^[a-f0-9]{64}$/);
+  assert.ok(snapshot.data().generacion);
+  assert.ok(snapshot.data().rutaPrivada);
+  assert.ok(resultado);
+
+  referencias.push(evidenciaRef);
+  objetosEvidencias.push(snapshot.data().rutaPrivada);
+
+  console.log("EVIDENCIA_DEMO_OK", servicioId, tipo);
+
+  return resultado;
+}
+
+/**
+ * Elimina los objetos creados por este test.
+ */
+async function limpiarObjetosEvidencias() {
+  for (const ruta of objetosEvidencias) {
+    await bucketEvidencias.file(ruta).delete({
+      ignoreNotFound: true,
+    });
+  }
+}
 function ejecutar(funcion, uid, data) {
   if (funcion === funciones.aceptarServicio) {
     data = {versionMultiservicio: 1, ...data};
@@ -153,7 +245,7 @@ let ganador;
 let perdedor;
 
 before(async () => {
-  assert.equal(getApp().options.projectId, "demo-studio70-restauracion");
+  assert.equal(getApp().options.projectId, "demo-studio70-mejoras");
 
   await Promise.all([
     crearMensajero(mensajero1),
@@ -163,6 +255,7 @@ before(async () => {
 
 after(async () => {
   try {
+    await limpiarObjetosEvidencias();
     await Promise.all(
         referencias.map((ref) => ref.delete()),
     );
@@ -349,7 +442,10 @@ test("06 - APK anterior no puede aceptar nuevos pedidos", async () => {
 test("07 - Recogida y traslado respetan el orden", async () => {
   assert.ok(ganador);
 
-  for (const estado of ["recogido", "en_camino"]) {
+
+  await prepararEvidenciaFinanciera(
+      servicioId, ganador, "recogida");
+for (const estado of ["recogido", "en_camino"]) {
     const resultado = await ejecutar(
         funciones.actualizarEstadoServicio,
         ganador,
@@ -367,7 +463,10 @@ test("07 - Recogida y traslado respetan el orden", async () => {
 test("08 - Entregas simultaneas no duplican la finalizacion", async () => {
   assert.ok(ganador);
 
-  const datos = {
+
+  await prepararEvidenciaFinanciera(
+      servicioId, ganador, "entrega");
+const datos = {
     servicioId,
     nuevoEstado: "entregado",
   };
@@ -671,7 +770,15 @@ test("12 - Capacidad real, comisiones y liberacion", async () => {
 
   // Finalizar exclusivamente el primer servicio.
   for (const estado of ["recogido", "en_camino", "entregado"]) {
-    await ejecutar(
+        if (estado === "recogido") {
+      await prepararEvidenciaFinanciera(
+          ids[0], uid, "recogida");
+    }
+    if (estado === "entregado") {
+      await prepararEvidenciaFinanciera(
+          ids[0], uid, "entrega");
+    }
+await ejecutar(
         funciones.actualizarEstadoServicio,
         uid,
         {
@@ -712,8 +819,16 @@ test("12 - Capacidad real, comisiones y liberacion", async () => {
   await perfil.update({disponible: false});
 
   for (const id of ids.slice(1)) {
-    for (const estado of ["recogido", "en_camino", "entregado"]) {
-      await ejecutar(
+        for (const estado of ["recogido", "en_camino", "entregado"]) {
+      if (estado === "recogido") {
+        await prepararEvidenciaFinanciera(
+            id, uid, "recogida");
+      }
+      if (estado === "entregado") {
+        await prepararEvidenciaFinanciera(
+            id, uid, "entrega");
+      }
+await ejecutar(
           funciones.actualizarEstadoServicio,
           uid,
           {

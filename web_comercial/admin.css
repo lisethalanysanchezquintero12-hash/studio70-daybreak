@@ -1,0 +1,164 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f4f5f7;color:#202124;font-family:Arial,sans-serif}
+header{background:#101010;color:#ffd000;padding:16px 5%;display:flex;align-items:center;justify-content:space-between;gap:15px}
+.marca{display:flex;align-items:center;gap:12px}
+.marca img{width:58px;height:58px;object-fit:contain}
+.marca strong{font-size:24px}
+.marca small{display:block;color:white;margin-top:5px}
+main{max-width:1450px;margin:30px auto;padding:0 24px}
+.login{max-width:440px;margin:60px auto;background:white;padding:30px;border-radius:16px;box-shadow:0 5px 25px #0001}
+h1,h2{margin-top:0}
+form{display:grid;gap:12px}
+input,select,button{font:inherit;padding:12px;border-radius:8px}
+input,select{border:1px solid #bbb;max-width:100%;min-width:0}
+button{background:#ffd000;color:#111;border:0;font-weight:bold;cursor:pointer}
+button:hover{background:#eabc00}
+button:disabled{opacity:.5;cursor:not-allowed}
+.resumen{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:24px 0}
+.resumen article{background:#151515;color:white;padding:22px;border-radius:12px}
+.resumen strong{display:block;color:#ffd000;font-size:32px;margin-top:10px}
+nav{display:flex;gap:12px;margin:25px 0;flex-wrap:wrap}
+.herramientas{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.herramientas h2{flex:1;margin:0}
+.ficha{background:white;padding:20px;border-radius:12px;margin-bottom:14px;border:1px solid #ddd;overflow-wrap:anywhere}
+.ficha h3{margin:0 0 12px}
+.ficha p{margin:8px 0}
+.estado{display:inline-block;background:#eee;padding:8px 12px;border-radius:6px;font-weight:bold}
+.estado.entregado{background:#d5f3df;color:#166534}
+.estado.cancelado{background:#fee2e2;color:#991b1b}
+.estado.pendiente{background:#fff2b5;color:#795800}
+.acciones{display:flex;gap:10px;flex-wrap:wrap;margin-top:15px}
+#mensaje{padding:10px 0;overflow-wrap:anywhere}
+#mensaje.error{color:#b91c1c}
+@media(max-width:700px){
+    main{padding:0 14px}
+    .resumen{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .resumen article{padding:15px}
+    .marca strong{font-size:18px}
+    .marca img{width:42px;height:42px}
+    .herramientas input,.herramientas select{width:100%}
+    .login{margin:25px auto;padding:22px}
+}
+/* STUDIO70_ADMIN_FINANZAS_V1 */
+
+.aviso-financiero {
+    padding:16px;
+    margin:16px 0;
+    background:#fff2b5;
+    border-left:4px solid #eabc00;
+    border-radius:8px;
+}
+
+#lista-recargas form {
+    margin-top:16px;
+    max-width:550px;
+}
+
+#lista-recargas label {
+    display:flex;
+    align-items:center;
+    gap:8px;
+}
+
+#lista-recargas input[type="checkbox"] {
+    width:20px;
+    height:20px;
+    flex-shrink:0;
+}
+
+#finanzas .resumen strong {
+    font-size:clamp(16px,2.5vw,28px);
+    overflow-wrap:anywhere;
+}
+
+/* STUDIO70_ADMIN_CLIENTES_V1 */
+
+#lista-clientes {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));
+    gap:14px;
+}
+
+#lista-clientes .ficha {
+    overflow-wrap:anywhere;
+}
+
+.paginacion-clientes {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-wrap:wrap;
+    gap:12px;
+    margin:24px 0;
+}
+
+/* STUDIO70_ADMIN_INSCRIPCIONES_V1 */
+
+#lista-inscripciones {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));
+    gap:14px;
+}
+
+#lista-inscripciones .ficha {
+    overflow-wrap:anywhere;
+}
+
+#lista-inscripciones button {
+    margin-top:12px;
+}
+
+
+/* STUDIO70_ADMIN_RETIROS_WEB_V1 */
+
+#retiros .rg-pendiente {
+    background:#fff2b5;
+    color:#795800;
+}
+
+#retiros .rg-procesando {
+    background:#ffedd5;
+    color:#9a3412;
+}
+
+#retiros .rg-pagado {
+    background:#d5f3df;
+    color:#166534;
+}
+
+#retiros .rg-rechazado {
+    background:#fee2e2;
+    color:#991b1b;
+}
+
+#rg-lista {
+    margin-top:18px;
+}
+
+#rg-lista .ficha {
+    overflow-wrap:anywhere;
+}
+
+#rg-lista h3 {
+    font-size:26px;
+}
+
+#rg-filtro {
+    margin:12px;
+}
+
+#rg-estado {
+    min-height:24px;
+}
+
+@media(max-width:700px) {
+    #rg-lista .acciones button {
+        width:100%;
+    }
+
+    #rg-filtro {
+        width:100%;
+        margin:12px 0;
+    }
+}

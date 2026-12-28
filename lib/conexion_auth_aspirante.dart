@@ -21,8 +21,7 @@ class ConexionAuthAspirante {
   static FirebaseAuth _authLocal() {
     final app = FirebaseConexiones.app;
 
-    if (!_usarEmuladores ||
-        app.options.projectId != 'demo-studio70-restauracion') {
+    if (!_usarEmuladores || app.options.projectId != 'demo-studio70-mejoras') {
       throw StateError('Entorno Auth aspirantes no autorizado.');
     }
 
@@ -35,7 +34,7 @@ class ConexionAuthAspirante {
     final auth = FirebaseConexiones.auth;
 
     if (auth.app.name != app.name ||
-        auth.app.options.projectId != 'demo-studio70-restauracion') {
+        auth.app.options.projectId != 'demo-studio70-mejoras') {
       throw StateError('Instancia Auth incorrecta.');
     }
 

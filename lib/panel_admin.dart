@@ -1,8 +1,9 @@
 import 'inscripciones_admin.dart';
 import 'recargas_admin.dart';
 import 'firebase_conexiones.dart';
+import 'evidencias_servicio_widget.dart';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -10,6 +11,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'mapa_mensajeros_admin.dart';
 import 'finanzas_admin.dart';
 import 'gestion_mensajeros.dart';
+import 'chat_moderacion_admin.dart';
 
 class PanelAdmin extends StatelessWidget {
   const PanelAdmin({super.key});
@@ -228,6 +230,7 @@ class PanelAdmin extends StatelessWidget {
               ),
             ],
           ),
+          floatingActionButton: const AccesoModeracionChatAdmin(),
           body: StreamBuilder<QuerySnapshot>(
             stream: FirebaseConexiones.firestore
                 .collection('solicitudes')
@@ -317,6 +320,13 @@ class PanelAdmin extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(height: 10),
+                                EvidenciasServicioWidget(
+                                  key: ValueKey(
+                                    'evidencias-admin:${documento.id}',
+                                  ),
+                                  servicioId: documento.id,
+                                  versionEvidencias: datos['versionEvidencias'],
+                                ),
                                 PopupMenuButton<String>(
                                   onSelected: (nuevoEstado) {
                                     cambiarEstado(

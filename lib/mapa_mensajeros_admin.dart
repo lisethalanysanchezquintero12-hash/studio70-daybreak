@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'capacidad_admin_mensajeros.dart';
 import 'firebase_conexiones.dart';
 
@@ -396,15 +398,29 @@ class _MapaMensajerosAdminState extends State<MapaMensajerosAdmin> {
 
                   Expanded(
                     flex: 3,
-                    child: GoogleMap(
-                      initialCameraPosition: _posicionInicial,
-                      markers: marcadores,
-                      myLocationButtonEnabled: false,
-                      zoomControlsEnabled: true,
-                      onMapCreated: (controller) {
-                        _controladorMapa = controller;
-                      },
-                    ),
+                    child: /* STUDIO70_MAPA_DEMO_V1 */
+                        (!kIsWeb &&
+                            defaultTargetPlatform == TargetPlatform.android &&
+                            FirebaseConexiones.entornoDocumentalLocal)
+                        ? const Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(16),
+                              child: Text(
+                                'Mapa desactivado en STUDIO 70 DEMO.\n'
+                                'Las operaciones del servicio siguen disponibles.',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          )
+                        : GoogleMap(
+                            initialCameraPosition: _posicionInicial,
+                            markers: marcadores,
+                            myLocationButtonEnabled: false,
+                            zoomControlsEnabled: true,
+                            onMapCreated: (controller) {
+                              _controladorMapa = controller;
+                            },
+                          ),
                   ),
 
                   Container(

@@ -66,7 +66,7 @@ void main() {
         apiKey: 'clave-simulada',
         appId: 'app-simulada-privada',
         messagingSenderId: '123456',
-        projectId: 'demo-studio70-restauracion',
+        projectId: 'demo-studio70-mejoras',
       ),
     );
 

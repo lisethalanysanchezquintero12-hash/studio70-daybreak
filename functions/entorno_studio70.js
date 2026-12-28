@@ -8,14 +8,14 @@ const ENTORNOS = Object.freeze({
 });
 
 const CONFIGURACION = Object.freeze({
-  proyectoLocal: "demo-studio70-restauracion",
+  proyectoLocal: "demo-studio70-mejoras",
   proyectoProduccion: "studio-70-d91e3",
   proyectoFcmPruebas: "studio-70-fcm-pruebas",
-  firestoreLocal: "127.0.0.1:8281",
-  authLocal: "127.0.0.1:9199",
-  storageLocal: "127.0.0.1:9198",
-  storageLocalHttp: "http://127.0.0.1:9198",
-  bucketLocal: "demo-studio70-restauracion.appspot.com",
+  firestoreLocal: "127.0.0.1:15001",
+  authLocal: "127.0.0.1:15000",
+  storageLocal: "127.0.0.1:15003",
+  storageLocalHttp: "http://127.0.0.1:15003",
+  bucketLocal: "demo-studio70-mejoras.appspot.com",
   bucketProduccion: "studio-70-d91e3.firebasestorage.app",
 });
 

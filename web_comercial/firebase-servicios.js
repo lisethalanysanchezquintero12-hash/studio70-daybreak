@@ -3,79 +3,72 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 
 import {
-    initializeAppCheck,
-    ReCaptchaEnterpriseProvider,
-    getToken
-} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app-check.js";
-
-import {
-    getAuth
+    getAuth,
+    connectAuthEmulator
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
 import {
     getFunctions,
+    connectFunctionsEmulator,
     httpsCallable
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js";
 
 import {
-    getFirestore
+    getFirestore,
+    connectFirestoreEmulator
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
-import {
-    firebaseConfig,
-    appCheckSiteKey,
-    functionsRegion
-} from "./firebase-config.js";
+// STUDIO70_ENTORNO_WEB_DEMO_NO_PUBLICAR
 
-if (firebaseConfig.projectId !== "studio-70-d91e3") {
-    throw new Error("Proyecto Firebase incorrecto.");
+if (window.location.origin !== "http://127.0.0.1:15004") {
+    throw new Error("Entorno web local no autorizado.");
 }
 
-if (
-    firebaseConfig.appId !==
-    "1:892111395423:web:ac78c7586c8c24868499ea"
-) {
-    throw new Error("Aplicacion Firebase incorrecta.");
-}
-
-if (functionsRegion !== "us-central1") {
-    throw new Error("Region Firebase incorrecta.");
-}
-
-if (!window.isSecureContext) {
-    throw new Error("Se requiere un contexto web seguro.");
-}
-
-export const app = initializeApp(firebaseConfig);
-
-export const appCheck = initializeAppCheck(app, {
-    provider: new ReCaptchaEnterpriseProvider(
-        appCheckSiteKey
-    ),
-    isTokenAutoRefreshEnabled: true
+const configuracion = Object.freeze({
+    apiKey: "demo-api-key",
+    authDomain: "demo-studio70-mejoras.firebaseapp.com",
+    projectId: "demo-studio70-mejoras",
+    storageBucket: "demo-studio70-mejoras.appspot.com",
+    appId: "1:123456789:web:studio70demo"
 });
+
+export const app = initializeApp(configuracion);
+
+export const appCheck = null;
 
 export const auth = getAuth(app);
 
+connectAuthEmulator(
+    auth,
+    "http://127.0.0.1:15000",
+    {disableWarnings: false}
+);
+
 export const functions = getFunctions(
     app,
-    functionsRegion
+    "us-central1"
+);
+
+connectFunctionsEmulator(
+    functions,
+    "127.0.0.1",
+    15002
 );
 
 export const db = getFirestore(app);
 
-export async function verificarAppCheck() {
-    const resultado = await getToken(
-        appCheck,
-        false
-    );
+connectFirestoreEmulator(
+    db,
+    "127.0.0.1",
+    15001
+);
 
+export async function verificarAppCheck() {
     if (
-        !resultado ||
-        typeof resultado.token !== "string" ||
-        resultado.token.length === 0
+        app.options.projectId !== "demo-studio70-mejoras" ||
+        window.location.origin !== "http://127.0.0.1:15004"
     ) {
-        throw new Error("App Check no emitio un token.");
+        throw new Error("Entorno demo no autorizado.");
     }
 
     return true;
@@ -85,29 +78,33 @@ const funcionesPermitidas = new Set([
     "buscarDirecciones",
     "obtenerUbicacion",
     "cotizarServicio",
-    "registrarCliente", "confirmarServicio", "consultarMensajeroDelEnvio"
+    "registrarCliente",
+    "confirmarServicio",
+    "consultarMensajeroDelEnvio",
+    "consultarBilleteraCliente"
 ]);
 
 export async function llamarServicio(nombre, datos) {
     if (!funcionesPermitidas.has(nombre)) {
-        throw new Error("Funcion no autorizada por el modulo.");
+        throw new Error("Funcion no autorizada.");
     }
 
     await verificarAppCheck();
-
     await auth.authStateReady();
 
     if (!auth.currentUser) {
-        throw new Error("Se requiere una sesion autenticada.");
+        throw new Error("Sesion requerida.");
     }
 
     const funcion = httpsCallable(
         functions,
         nombre,
-        { timeout: 60000 }
+        {timeout: 60000}
     );
 
     const resultado = await funcion(datos);
 
     return resultado.data;
 }
+
+console.info("STUDIO70: FIREBASE DEMO EXCLUSIVO");

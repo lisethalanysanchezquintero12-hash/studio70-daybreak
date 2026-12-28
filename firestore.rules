@@ -344,6 +344,97 @@ match /cuotas_documentales/{mensajeroId} {
       allow create, update, delete: if false;
     }
 
+    // STUDIO 70 - CHAT PRIVADO V1
+
+    function chatSolicitudAutorizada(solicitud) {
+      return request.auth != null
+        && solicitud != null
+        && solicitud.usuarioId is string
+        && solicitud.mensajeroId is string
+        && solicitud.usuarioId != solicitud.mensajeroId
+        && solicitud.estado in [
+          'asignado',
+          'recogido',
+          'en_camino',
+          'entregado',
+          'cancelado'
+        ]
+        && (
+          (
+            request.auth.uid == solicitud.usuarioId
+            && request.auth.token.email_verified == true
+            && request.auth.token.firebase.sign_in_provider == 'password'
+            && exists(/databases/$(database)/documents/clientes/$(request.auth.uid))
+            && get(/databases/$(database)/documents/clientes/$(request.auth.uid)).data.uid == request.auth.uid
+            && get(/databases/$(database)/documents/clientes/$(request.auth.uid)).data.activo == true
+          )
+          ||
+          (
+            request.auth.uid == solicitud.mensajeroId
+            && esMensajero()
+          )
+        );
+    }
+
+    function esParticipanteChat(servicioId) {
+      let solicitudPath = /databases/$(database)/documents/solicitudes/$(servicioId);
+
+      return request.auth != null
+        && exists(solicitudPath)
+        && chatSolicitudAutorizada(get(solicitudPath).data);
+    }
+
+    function esPropietarioAvisosChat(uid, rol) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && (
+          (
+            rol == 'cliente'
+            && request.auth.token.email_verified == true
+            && request.auth.token.firebase.sign_in_provider == 'password'
+            && exists(/databases/$(database)/documents/clientes/$(uid))
+            && get(/databases/$(database)/documents/clientes/$(uid)).data.uid == uid
+            && get(/databases/$(database)/documents/clientes/$(uid)).data.activo == true
+          )
+          ||
+          (
+            rol == 'mensajero'
+            && esMensajero()
+          )
+        );
+    }
+
+    match /chat_servicios_v1/{servicioId} {
+      allow read, write: if false;
+
+      match /mensajes/{mensajeId} {
+        allow get, list: if esParticipanteChat(servicioId);
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /chat_avisos_v1/{uid}/{rol}/{servicioId} {
+      allow get, list: if esPropietarioAvisosChat(uid, rol);
+      allow create, update, delete: if false;
+    }
+
+    // Datos internos exclusivos de Cloud Functions.
+
+    match /chat_normas_v1/{documento=**} {
+      allow read, write: if false;
+    }
+
+    match /chat_bloqueos_v1/{documento=**} {
+      allow read, write: if false;
+    }
+
+    match /chat_limites_v1/{documento=**} {
+      allow read, write: if false;
+    }
+
+    match /chat_reportes_v1/{documento=**} {
+      allow read, write: if false;
+    }
     // BLOQUEAR COLECCIONES NO AUTORIZADAS
 
     match /{document=**} {

@@ -1,3 +1,4 @@
+import 'chat_servicio.dart';
 import 'firebase_conexiones.dart';
 
 import 'dart:async';
@@ -276,6 +277,16 @@ class _HistorialMensajeroState extends State<HistorialMensajero>
 
             const Divider(),
 
+            if (ChatServicioFirebase.disponible &&
+                datos['mensajeroId'] ==
+                    FirebaseConexiones.auth.currentUser?.uid &&
+                datos['estado'] == 'entregado')
+              AccesoChatServicio(
+                key: ValueKey('chat:historial:$servicioId'),
+                servicioId: servicioId,
+                rol: 'mensajero',
+                estadoServicio: 'entregado',
+              ),
             Text(
               'Código: $servicioId',
 
