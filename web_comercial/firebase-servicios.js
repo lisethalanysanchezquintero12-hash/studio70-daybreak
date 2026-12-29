@@ -1,6 +1,5 @@
-import {
-    initializeApp
-} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+import { initializeApp } from
+    "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 
 import {
     getAuth,
@@ -18,13 +17,35 @@ import {
     connectFirestoreEmulator
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
-// STUDIO70_ENTORNO_WEB_DEMO_NO_PUBLICAR
+import {
+    initializeAppCheck,
+    ReCaptchaV3Provider,
+    getToken
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app-check.js";
 
-if (window.location.origin !== "http://127.0.0.1:15004") {
-    throw new Error("Entorno web local no autorizado.");
+import {
+    firebaseConfig,
+    appCheckSiteKey,
+    functionsRegion
+} from "./firebase-config.js";
+
+const DEMO_ORIGIN = "http://127.0.0.1:15004";
+
+const PRODUCCION_ORIGINS = new Set([
+    "https://studio70envios.lat",
+    "https://www.studio70envios.lat"
+]);
+
+const origen = window.location.origin;
+
+const esDemo = origen === DEMO_ORIGIN;
+const esProduccion = PRODUCCION_ORIGINS.has(origen);
+
+if (!esDemo && !esProduccion) {
+    throw new Error("Origen STUDIO 70 no autorizado.");
 }
 
-const configuracion = Object.freeze({
+const configuracionDemo = Object.freeze({
     apiKey: "demo-api-key",
     authDomain: "demo-studio70-mejoras.firebaseapp.com",
     projectId: "demo-studio70-mejoras",
@@ -32,43 +53,76 @@ const configuracion = Object.freeze({
     appId: "1:123456789:web:studio70demo"
 });
 
-export const app = initializeApp(configuracion);
+const configuracion = esDemo
+    ? configuracionDemo
+    : firebaseConfig;
 
-export const appCheck = null;
+const proyectoEsperado = esDemo
+    ? "demo-studio70-mejoras"
+    : "studio-70-d91e3";
+
+if (configuracion.projectId !== proyectoEsperado) {
+    throw new Error("Proyecto Firebase no autorizado.");
+}
+
+export const app = initializeApp(configuracion);
 
 export const auth = getAuth(app);
 
-connectAuthEmulator(
-    auth,
-    "http://127.0.0.1:15000",
-    {disableWarnings: false}
-);
-
 export const functions = getFunctions(
     app,
-    "us-central1"
-);
-
-connectFunctionsEmulator(
-    functions,
-    "127.0.0.1",
-    15002
+    functionsRegion
 );
 
 export const db = getFirestore(app);
 
-connectFirestoreEmulator(
-    db,
-    "127.0.0.1",
-    15001
-);
+export const appCheck = esProduccion
+    ? initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(appCheckSiteKey),
+        isTokenAutoRefreshEnabled: true
+    })
+    : null;
+
+if (esDemo) {
+    connectAuthEmulator(
+        auth,
+        "http://127.0.0.1:15000",
+        { disableWarnings: false }
+    );
+
+    connectFunctionsEmulator(
+        functions,
+        "127.0.0.1",
+        15002
+    );
+
+    connectFirestoreEmulator(
+        db,
+        "127.0.0.1",
+        15001
+    );
+}
 
 export async function verificarAppCheck() {
     if (
-        app.options.projectId !== "demo-studio70-mejoras" ||
-        window.location.origin !== "http://127.0.0.1:15004"
+        esDemo &&
+        app.options.projectId === "demo-studio70-mejoras" &&
+        window.location.origin === DEMO_ORIGIN
     ) {
-        throw new Error("Entorno demo no autorizado.");
+        return true;
+    }
+
+    if (
+        !esProduccion ||
+        app.options.projectId !== "studio-70-d91e3"
+    ) {
+        throw new Error("Entorno Firebase no autorizado.");
+    }
+
+    const token = await getToken(appCheck, false);
+
+    if (!token || !token.token) {
+        throw new Error("App Check no disponible.");
     }
 
     return true;
@@ -99,7 +153,7 @@ export async function llamarServicio(nombre, datos) {
     const funcion = httpsCallable(
         functions,
         nombre,
-        {timeout: 60000}
+        { timeout: 60000 }
     );
 
     const resultado = await funcion(datos);
@@ -107,4 +161,8 @@ export async function llamarServicio(nombre, datos) {
     return resultado.data;
 }
 
-console.info("STUDIO70: FIREBASE DEMO EXCLUSIVO");
+console.info(
+    esDemo
+        ? "STUDIO70: FIREBASE DEMO"
+        : "STUDIO70: FIREBASE PRODUCCION"
+);
